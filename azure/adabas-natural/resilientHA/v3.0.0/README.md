@@ -22,9 +22,10 @@ the Adabas (data) and Natural (application) components on those virtual machines
 ### Web tier (Web subnet, zones 1 and 2)
 
 - **Natural OpenAPI Server** – one Web VM per zone, active-active.
-- **Natural Availability Server (NAS)** – one Web VM per zone. NAS keeps Natural
-  session affinity in **Azure Cache for Redis** (zone-redundant), so a session keeps
-  working when it lands on the other NAS instance.
+- **Natural Availability Server (NHA)** – one Web VM per zone. The Natural
+  Availability Server keeps Natural session affinity in **Azure Cache for Redis**
+  (zone-redundant), so a session keeps working when it lands on the other Natural
+  Availability Server instance.
 - **Ingress:** Azure Application Gateway + WAF (v2, zone-redundant) in the hub VNet
   is the public HTTPS entry point for browser, mobile, and API clients, in front of
   both services. API callers present OIDC bearer tokens from Microsoft Entra ID,
@@ -37,7 +38,7 @@ the Adabas (data) and Natural (application) components on those virtual machines
   the web tier to healthy App VMs in either zone.
 - **App VMs** – each runs Natural, Natural Security, and either the **Natural
   Subprogram Server** (behind the Natural OpenAPI Server) or the **Natural Web I/O
-  Server** (behind NAS).
+  Server** (behind the Natural Availability Server).
 
 ### Data tier (Data subnet, zones 1, 2 and 3)
 
@@ -114,7 +115,7 @@ both channels.
 
 - **Azure Application Gateway + WAF (v2, zone-redundant)** – one resource with the Web
   Application Firewall policy attached; TLS termination and the public HTTPS entry
-  point for the Natural OpenAPI Server and NAS.
+  point for the Natural OpenAPI Server and the Natural Availability Server.
 - **Azure Firewall** – controls and logs traffic between the hub, the spoke, and the
   internet.
 - **Virtual Network Gateway** – terminates ExpressRoute / VPN from the customer
@@ -145,7 +146,8 @@ both channels.
 
 - **Azure Key Vault** – TLS certificates and secrets for the web tier.
 - **Storage Accounts** – backups and file exchange, reached through private endpoints.
-- **Azure Cache for Redis (zone-redundant)** – Natural session affinity for NAS.
+- **Azure Cache for Redis (zone-redundant)** – Natural session affinity for the
+  Natural Availability Server.
 - **Log Analytics & Azure Monitor** – logs, metrics, and alerts.
 - **Recovery Services Vault** – VM backup and restore.
 - **Managed Disks (Premium SSD)** – per-node storage for Adabas data and Natural files.
@@ -178,7 +180,7 @@ See the `docs` folder:
 
 - `Adabas and Natural on Azure - Resilient HA v3.0.0.gif` – the reference architecture.
 
-Abbreviations: AEL – Adabas Encryption for Linux; NAS – Natural Availability Server.
+Abbreviations: AEL – Adabas Encryption for Linux; NHA – Natural Availability Server.
 
 ## Intended Use
 

@@ -32,12 +32,12 @@ Service:
 | ALB endpoint (example)     | Kubernetes Service     | Backend pods                |
 | -------------------------- | ---------------------- | --------------------------- |
 | `https://api.example.com`  | `natural-openapi`      | Natural OpenAPI Server      |
-| `https://nas.example.com`  | `natural-availability` | Natural Availability Server |
+| `https://nha.example.com`  | `natural-availability` | Natural Availability Server |
 
 Each endpoint has its own listener rule, TLS certificate (from ACM), WAF rules, and
 health check, so API traffic and online user traffic can be secured, scaled, and
 monitored independently. Replace the example host names with the customer's own DNS
-names; path-based routing on a single host name (for example `/api` and `/nas`) works
+names; path-based routing on a single host name (for example `/api` and `/nha`) works
 the same way.
 
 The ALB uses IP targets: with the Amazon VPC CNI, pods have VPC IP addresses, so the
@@ -45,10 +45,11 @@ ALB in the hub VPC reaches them directly across the Transit Gateway.
 
 ### Web tier (`adanat-web` namespace, zones A–C)
 
-- **Natural OpenAPI Server** and **Natural Availability Server (NAS)** Deployments,
+- **Natural OpenAPI Server** and **Natural Availability Server (NHA)** Deployments,
   one replica per zone, each behind its own Service.
-- NAS keeps Natural session affinity in Amazon ElastiCache (Valkey / Redis OSS,
-  Multi-AZ), so a user's session survives the loss of a NAS pod or zone.
+- The Natural Availability Server keeps Natural session affinity in Amazon
+  ElastiCache (Valkey / Redis OSS, Multi-AZ), so a user's session survives the loss
+  of a Natural Availability Server pod or zone.
 
 ### App tier (`adanat` namespace, zones A–C)
 
@@ -57,7 +58,8 @@ Two internal Services (ClusterIP) connect the web tier to the app tier:
 - **`natural-subprogram`** → **Natural Subprogram Server** pods (Natural Subprogram
   Server, Natural Security, Natural), serving calls from the Natural OpenAPI Server.
 - **`natural-webio`** → **Natural Web I/O Server** pods (Natural Web I/O Server,
-  Natural Security, Natural), serving the online applications behind NAS.
+  Natural Security, Natural), serving the online applications behind the
+  Natural Availability Server.
 
 Both run one replica per zone, so every tier keeps a healthy target if a zone is lost.
 
@@ -142,7 +144,8 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 
 - **Application Load Balancer + AWS WAF (internet-facing, AWS Load Balancer
   Controller)** – ingress, TLS termination, and web application firewall, with
-  separate rules for the Natural OpenAPI Server and NAS endpoints.
+  separate rules for the Natural OpenAPI Server and Natural Availability Server
+  endpoints.
 - **AWS Network Firewall** – EKS outbound traffic is routed through it with route
   tables; also controls traffic between the hub, the workload VPC, and the internet.
 - **AWS Transit Gateway + Site-to-Site VPN** – connects the customer network (with
@@ -171,7 +174,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
   files mounted into pods.
 - **Amazon S3** – Adabas-level backups and file exchange.
 - **Amazon ElastiCache (Valkey / Redis OSS, Multi-AZ)** – Natural session affinity for
-  NAS.
+  the Natural Availability Server.
 - **Amazon ECR** – Software AG container images, pulled through a VPC endpoint.
 - **CloudWatch Container Insights & Amazon CloudWatch** – metrics, logs, and alarms.
 - **AWS Backup (EKS + EBS)** – backup of cluster resources and persistent volumes.
@@ -204,7 +207,7 @@ See the `docs` folder:
 
 - `Adabas and Natural on AWS - Advanced EKS v3.0.0.gif` – the reference architecture.
 
-Abbreviations: AEL – Adabas Encryption for Linux; NAS – Natural Availability Server.
+Abbreviations: AEL – Adabas Encryption for Linux; NHA – Natural Availability Server.
 
 ## Intended Use
 

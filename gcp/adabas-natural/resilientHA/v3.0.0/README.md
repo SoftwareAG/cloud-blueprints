@@ -35,13 +35,13 @@ Engine VMs.
   | Load balancer rule (example)     | Backend service        | Backends                      |
   | -------------------------------- | ---------------------- | ----------------------------- |
   | `https://api.adanat.example.com` | `natural-openapi`      | Natural OpenAPI Server        |
-  | `https://nas.adanat.example.com` | `natural-availability` | Natural Availability Server   |
+  | `https://nha.adanat.example.com` | `natural-availability` | Natural Availability Server   |
 
   Each rule has its own TLS certificate (from Certificate Manager), Cloud Armor rules,
   and health check, so API traffic and online user traffic can be secured, scaled, and
   monitored independently. Each backend service uses a regional managed instance group
   spread across the three zones. Replace the example host names with the customer's
-  own DNS names; path-based rules on a single host name (for example `/api` and `/nas`)
+  own DNS names; path-based rules on a single host name (for example `/api` and `/nha`)
   work the same way.
 - **Web tier (web subnet):** **Natural OpenAPI Server** and **Natural Availability
   Server** VMs in all three zones. The Natural Availability Server VMs keep session

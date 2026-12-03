@@ -48,25 +48,28 @@ secured, and maintained on its own. Suited to INT, UAT, and QA, or to production
 HA is not required.
 
 - **App EC2 instance:** Natural OpenAPI Server with the Natural Subprogram Server
-  behind it; Natural Availability Server (NAS) with the Natural Web I/O Server behind
+  behind it; Natural Availability Server (NHA) with the Natural Web I/O Server behind
   it; Natural Security and the Natural runtime underneath both.
 - **Data EC2 instance:** Adabas (with AEL), Adabas Rest Server, Adabas Manager, and
   Natural Batch. Adabas data sits on encrypted EBS volumes (gp3, or io2 for heavy
   I/O). Natural Batch needs its own Natural installation and licence on this instance.
 - **Public ingress:** an internet-facing Application Load Balancer with AWS WAF in the
   hub VPC is the public HTTPS entry point for browser, mobile, and API clients, in
-  front of the Natural OpenAPI Server and NAS (IP targets across the Transit Gateway).
+  front of the Natural OpenAPI Server and the Natural Availability Server (IP targets
+  across the Transit Gateway).
   API callers present OIDC bearer tokens from IAM Identity Center or another OIDC
   provider, which the Natural Subprogram Server validates.
 - **Private traffic:** internal and admin traffic comes in through Direct Connect /
   Site-to-Site VPN.
 - **Inside the App EC2 instance:** the Natural OpenAPI Server calls the Natural
-  Subprogram Server, and NAS calls the Natural Web I/O Server (Natural internal calls).
+  Subprogram Server, and the Natural Availability Server calls the Natural Web I/O
+  Server (Natural internal calls).
 - **App to data:** the App EC2 instance reads and writes Adabas over **ADATCP/S**.
 - **Admin access:** SSM Session Manager to both instances – the App instance for
-  patching, Natural deployment, and NAS / Web I/O configuration; the Data instance for
-  Adabas Manager.
-- **Single instance:** every layer runs once. NAS keeps session state in memory, so no
+  patching, Natural deployment, and Natural Availability Server / Web I/O
+  configuration; the Data instance for Adabas Manager.
+- **Single instance:** every layer runs once. The Natural Availability Server keeps
+  session state in memory, so no
   external session store is needed. Each instance sits in its own private subnet with
   a layer-scoped security group.
 
@@ -108,7 +111,8 @@ by remote callers.
 ### Network hub – VPC & regional services
 
 - **Application Load Balancer + AWS WAF (internet-facing)** – Distributed only; the
-  public HTTPS entry point in front of the Natural OpenAPI Server and NAS.
+  public HTTPS entry point in front of the Natural OpenAPI Server and the Natural
+  Availability Server.
 - **AWS Network Firewall** – inspects and controls traffic between the hub, the
   workload VPC, and the internet.
 - **AWS Transit Gateway + Site-to-Site VPN** – connects the customer network (with
@@ -125,13 +129,13 @@ by remote callers.
 - **Amazon EC2** – one instance (Development) or an App and a Data instance
   (Distributed), in one Availability Zone, in private subnets.
 - **Security groups** – layer-scoped firewalls. Allow HTTPS to the Natural OpenAPI
-  Server and NAS only from the ALB or approved clients, the Adabas ports only from the
+  Server and the Natural Availability Server only from the ALB or approved clients, the Adabas ports only from the
   Natural layer, and no inbound SSH from the internet (SSM is used instead).
 
 ### Shared services
 
 - **AWS Secrets Manager + ACM** – TLS certificates and secrets for the Natural OpenAPI
-  Server and NAS.
+  Server and the Natural Availability Server.
 - **Amazon S3** – backups and file exchange, reached through the S3 gateway endpoint.
 - **Amazon CloudWatch & CloudWatch Logs** – metrics, logs, and alarms.
 - **AWS Backup** – instance and EBS snapshot backup and restore.
@@ -163,7 +167,7 @@ See the `docs` folder:
   instances, public HTTPS through an internet-facing ALB + AWS WAF.
 
 Abbreviations: AEL – Adabas Encryption for Linux; NDV – Natural Development Server;
-NAS – Natural Availability Server.
+NHA – Natural Availability Server.
 
 ## Intended Use
 

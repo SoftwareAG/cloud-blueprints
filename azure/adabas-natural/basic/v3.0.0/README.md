@@ -46,23 +46,26 @@ maintained on its own. Suited to INT, UAT, and QA, or to production where HA is 
 required.
 
 - **Application VM:** Natural OpenAPI Server with the Natural Subprogram Server behind
-  it; Natural Availability Server (NAS) with the Natural Web I/O Server behind it;
+  it; Natural Availability Server (NHA) with the Natural Web I/O Server behind it;
   Natural Security and the Natural runtime underneath both.
 - **Data VM:** Adabas (with AEL), Adabas Rest Server, Adabas Manager, and Natural Batch.
   Adabas data sits on Premium SSD managed disks. Natural Batch needs its own Natural
   installation and licence on this VM.
 - **Public ingress:** Azure Application Gateway (WAF_v2) in the hub VNet is the public
   HTTPS entry point for browser, mobile, and API clients, in front of the Natural
-  OpenAPI Server and NAS. API callers present OIDC bearer tokens from Microsoft
-  Entra ID, which the Natural Subprogram Server validates.
+  OpenAPI Server and the Natural Availability Server. API callers present OIDC bearer
+  tokens from Microsoft Entra ID, which the Natural Subprogram Server validates.
 - **Private traffic:** internal and admin traffic comes in through ExpressRoute / VPN.
 - **Inside the Application VM:** the Natural OpenAPI Server calls the Natural
-  Subprogram Server, and NAS calls the Natural Web I/O Server (Natural internal calls).
+  Subprogram Server, and the Natural Availability Server calls the Natural Web I/O
+  Server (Natural internal calls).
 - **Application to data:** the Application VM reads and writes Adabas over
   **ADATCP/S**.
 - **Admin access:** Azure Bastion to both VMs – the Application VM for patching,
-  Natural deployment, and NAS / Web I/O configuration; the Data VM for Adabas Manager.
-- **Single instance:** every layer runs once. NAS keeps session state in memory, so no
+  Natural deployment, and Natural Availability Server / Web I/O configuration; the
+  Data VM for Adabas Manager.
+- **Single instance:** every layer runs once. The Natural Availability Server keeps
+  session state in memory, so no
   external session store is needed. Each VM sits in its own subnet with a layer-scoped
   NSG.
 
@@ -105,7 +108,7 @@ by remote callers.
 
 - **Azure Application Gateway (WAF_v2)** – Distributed only. One resource with the Web
   Application Firewall policy attached; the public HTTPS entry point in front of the
-  Natural OpenAPI Server and NAS.
+  Natural OpenAPI Server and the Natural Availability Server.
 - **Azure Firewall** – controls and logs traffic between the hub, the spoke, and the
   internet.
 - **Virtual Network Gateway** – terminates ExpressRoute / VPN from the customer
@@ -125,14 +128,15 @@ by remote callers.
 - **Azure Virtual Machines** – one VM (Development) or an Application VM and a Data VM
   (Distributed), in one availability zone.
 - **Network Security Groups (NSG)** – layer-scoped firewalls. Restrict SSH/RDP to
-  trusted ranges, allow HTTPS to the Natural OpenAPI Server and NAS only from the
+  trusted ranges, allow HTTPS to the Natural OpenAPI Server and the Natural Availability
+  Server only from the
   Application Gateway or approved clients, and allow the Adabas ports only from the
   Natural layer.
 
 ### Shared services
 
 - **Azure Key Vault** – TLS certificates and secrets for the Natural OpenAPI Server and
-  NAS.
+  the Natural Availability Server.
 - **Storage Accounts** – backups and file exchange, reached through private endpoints.
 - **Log Analytics & Azure Monitor** – logs, metrics, and alerts for the VMs and
   network services.
@@ -165,7 +169,7 @@ See the `docs` folder:
   Data VM, public HTTPS through Application Gateway (WAF_v2).
 
 Abbreviations: AEL – Adabas Encryption for Linux; NDV – Natural Development Server;
-NAS – Natural Availability Server.
+NHA – Natural Availability Server.
 
 ## Intended Use
 

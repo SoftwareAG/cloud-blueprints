@@ -44,13 +44,13 @@ checks in the host project.
   | Gateway listener (example)       | Kubernetes Service     | Backend pods                  |
   | -------------------------------- | ---------------------- | ----------------------------- |
   | `https://api.adanat.example.com` | `natural-openapi`      | Natural OpenAPI Server        |
-  | `https://nas.adanat.example.com` | `natural-availability` | Natural Availability Server   |
+  | `https://nha.adanat.example.com` | `natural-availability` | Natural Availability Server   |
 
   Each endpoint has its own TLS certificate (from Certificate Manager), Cloud Armor
   policy (`GCPBackendPolicy`), and health check (`HealthCheckPolicy`), so API traffic
   and online user traffic can be secured, scaled, and monitored independently. Replace
   the example host names with the customer's own DNS names; path-based routing on a
-  single host name (for example `/api` and `/nas`) works the same way.
+  single host name (for example `/api` and `/nha`) works the same way.
 - **Web tier (`adanat-web` namespace):** Deployments for the **Natural OpenAPI Server**
   and the **Natural Availability Server**, each with at least one replica per zone and
   each behind its own Service. The Natural Availability Server replicas keep session
@@ -125,7 +125,7 @@ and node pools must have capacity in all three zones (use a StorageClass with
 ### Natural Availability Server
 - Web front end for Natural online applications, running as multiple replicas behind
   its own Service (`natural-availability`) and Gateway endpoint
-  (e.g. `https://nas.adanat.example.com`).
+  (e.g. `https://nha.adanat.example.com`).
 - Session and application state held in Memorystore, so a lost pod or zone does not
   interrupt users.
 - Pods can be drained and updated one by one for maintenance without an outage.

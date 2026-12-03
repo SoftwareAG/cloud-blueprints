@@ -30,12 +30,12 @@ to its own Kubernetes Service:
 | Gateway endpoint (example) | Kubernetes Service     | Backend pods                |
 | -------------------------- | ---------------------- | --------------------------- |
 | `https://api.example.com`  | `natural-openapi`      | Natural OpenAPI Server      |
-| `https://nas.example.com`  | `natural-availability` | Natural Availability Server |
+| `https://nha.example.com`  | `natural-availability` | Natural Availability Server |
 
 Each endpoint has its own listener, TLS certificate (from Key Vault), WAF policy, and
 health probe, so API traffic and online user traffic can be secured, scaled, and
 monitored independently. Replace the example host names with the customer's own DNS
-names; path-based routing on a single host name (for example `/api` and `/nas`) works
+names; path-based routing on a single host name (for example `/api` and `/nha`) works
 the same way.
 
 AGIC sends traffic straight to pod IPs, so the cluster must use **Azure CNI**
@@ -45,10 +45,11 @@ and can replace AGIC in new deployments.
 
 ### Web tier (`adanat-web` namespace, zones 1–3)
 
-- **Natural OpenAPI Server** and **Natural Availability Server (NAS)** Deployments,
+- **Natural OpenAPI Server** and **Natural Availability Server (NHA)** Deployments,
   one replica per zone, each behind its own Service.
-- NAS keeps Natural session affinity in Azure Cache for Redis (zone-redundant), so a
-  user's session survives the loss of a NAS pod or zone.
+- The Natural Availability Server keeps Natural session affinity in Azure Cache for
+  Redis (zone-redundant), so a user's session survives the loss of a Natural
+  Availability Server pod or zone.
 
 ### App tier (`adanat` namespace, zones 1–3)
 
@@ -57,7 +58,8 @@ Two internal Services (ClusterIP) connect the web tier to the app tier:
 - **`natural-subprogram`** → **Natural Subprogram Server** pods (Natural Subprogram
   Server, Natural Security, Natural), serving calls from the Natural OpenAPI Server.
 - **`natural-webio`** → **Natural Web I/O Server** pods (Natural Web I/O Server,
-  Natural Security, Natural), serving the online applications behind NAS.
+  Natural Security, Natural), serving the online applications behind the
+  Natural Availability Server.
 
 Both run one replica per zone, so every tier keeps a healthy target if a zone is lost.
 
@@ -146,7 +148,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 
 - **Azure Application Gateway + WAF (v2, zone-redundant, AGIC)** – ingress, TLS
   termination, and web application firewall, with separate listeners for the Natural
-  OpenAPI Server and NAS endpoints.
+  OpenAPI Server and Natural Availability Server endpoints.
 - **Azure Firewall** – AKS outbound traffic is forced through it with a route table
   (UDR); also controls traffic between hub, spoke, and internet.
 - **Virtual Network Gateway** – terminates ExpressRoute / VPN from the customer
@@ -174,7 +176,8 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 - **Azure Key Vault (CSI Secrets Store)** – TLS certificates, credentials, and licence
   files mounted into pods.
 - **Storage Accounts** – Adabas-level backups and file exchange.
-- **Azure Cache for Redis (zone-redundant)** – Natural session affinity for NAS.
+- **Azure Cache for Redis (zone-redundant)** – Natural session affinity for the
+  Natural Availability Server.
 - **Azure Container Registry** – Software AG container images, pulled through a
   private endpoint.
 - **Log Analytics (Container Insights) & Azure Monitor** – metrics, logs, and alerts.
@@ -208,7 +211,7 @@ See the `docs` folder:
 
 - `Adabas and Natural on Azure - Advanced AKS v3.0.0.gif` – the reference architecture.
 
-Abbreviations: AEL – Adabas Encryption for Linux; NAS – Natural Availability Server;
+Abbreviations: AEL – Adabas Encryption for Linux; NHA – Natural Availability Server;
 AGIC – Application Gateway Ingress Controller.
 
 ## Intended Use

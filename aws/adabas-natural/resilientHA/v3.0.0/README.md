@@ -23,9 +23,10 @@ Natural (application) components on those instances.
 ### Web tier (web subnets, zones A and B)
 
 - **Natural OpenAPI Server** – one Web EC2 instance per zone, active-active.
-- **Natural Availability Server (NAS)** – one Web EC2 instance per zone. NAS keeps
-  Natural session affinity in **Amazon ElastiCache** (Valkey / Redis OSS, Multi-AZ),
-  so a session keeps working when it lands on the other NAS instance.
+- **Natural Availability Server (NHA)** – one Web EC2 instance per zone. The Natural
+  Availability Server keeps Natural session affinity in **Amazon ElastiCache**
+  (Valkey / Redis OSS, Multi-AZ), so a session keeps working when it lands on the
+  other Natural Availability Server instance.
 - **Ingress:** an internet-facing Application Load Balancer with AWS WAF (Multi-AZ) in
   the hub VPC is the public HTTPS entry point for browser, mobile, and API clients, in
   front of both services. API callers present OIDC bearer tokens from IAM Identity
@@ -38,7 +39,7 @@ Natural (application) components on those instances.
   tier to healthy App instances in either zone.
 - **App EC2 instances** – each runs Natural, Natural Security, and either the
   **Natural Subprogram Server** (behind the Natural OpenAPI Server) or the **Natural
-  Web I/O Server** (behind NAS).
+  Web I/O Server** (behind the Natural Availability Server).
 
 ### Data tier (data subnets, zones A, B and C)
 
@@ -111,7 +112,7 @@ both channels.
 ### Network hub – VPC & regional services
 
 - **Application Load Balancer + AWS WAF (internet-facing, Multi-AZ)** – TLS termination
-  and the public HTTPS entry point for the Natural OpenAPI Server and NAS (IP targets
+  and the public HTTPS entry point for the Natural OpenAPI Server and the Natural Availability Server (IP targets
   in the workload VPC across the Transit Gateway).
 - **AWS Network Firewall** – inspects and controls traffic between the hub, the
   workload VPC, and the internet.
@@ -140,7 +141,7 @@ both channels.
 - **AWS Secrets Manager + ACM** – TLS certificates and secrets for the web tier.
 - **Amazon S3** – backups and file exchange.
 - **Amazon ElastiCache (Valkey / Redis OSS, Multi-AZ)** – Natural session affinity for
-  NAS.
+  the Natural Availability Server.
 - **Amazon CloudWatch & CloudWatch Logs** – metrics, logs, and alarms.
 - **AWS Backup** – instance and EBS snapshot backup and restore.
 - **Amazon EBS (gp3 / io2)** – per-node storage for Adabas data and Natural files.
@@ -173,7 +174,7 @@ See the `docs` folder:
 
 - `Adabas and Natural on AWS - Resilient HA v3.0.0.gif` – the reference architecture.
 
-Abbreviations: AEL – Adabas Encryption for Linux; NAS – Natural Availability Server.
+Abbreviations: AEL – Adabas Encryption for Linux; NHA – Natural Availability Server.
 
 ## Intended Use
 
