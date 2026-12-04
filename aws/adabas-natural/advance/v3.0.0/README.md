@@ -26,19 +26,19 @@ container images.
 An internet-facing Application Load Balancer with AWS WAF receives public HTTPS
 traffic from browser, mobile, and API clients; internal and admin traffic comes in
 privately over Direct Connect / Site-to-Site VPN. Through the AWS Load Balancer
-Controller the ALB publishes two endpoints, each routed to its own Kubernetes
-Service:
+Controller the ALB publishes one HTTPS endpoint with path-based listener rules to two
+Kubernetes Services:
 
-| ALB endpoint (example)     | Kubernetes Service     | Backend pods                |
-| -------------------------- | ---------------------- | --------------------------- |
-| `https://api.example.com`  | `natural-openapi`      | Natural OpenAPI Server      |
-| `https://nha.example.com`  | `natural-availability` | Natural Availability Server |
+| Path rule      | Kubernetes Service | Backend pods                |
+| -------------- | ------------------ | --------------------------- |
+| `/api/*`       | `natural-api`      | Natural OpenAPI Server      |
+| `/*` (default) | `natural-online`   | Natural Availability Server |
 
-Each endpoint has its own listener rule, TLS certificate (from ACM), WAF rules, and
-health check, so API traffic and online user traffic can be secured, scaled, and
-monitored independently. Replace the example host names with the customer's own DNS
-names; path-based routing on a single host name (for example `/api` and `/nha`) works
-the same way.
+One listener and TLS certificate (from ACM) serve both paths; each Service has its own
+target group and health check, so API traffic and online user traffic can be scaled
+and monitored independently. The ALB cannot rewrite paths, so the Natural OpenAPI
+Server must serve under `/api/` (or a proxy in front of it strips the prefix). If the API needs its own domain or certificate (for example for partners), host-based
+routing (`api.…` and `nha.…`) works the same way.
 
 The ALB uses IP targets: with the Amazon VPC CNI, pods have VPC IP addresses, so the
 ALB in the hub VPC reaches them directly across the Transit Gateway.
@@ -55,7 +55,7 @@ ALB in the hub VPC reaches them directly across the Transit Gateway.
 
 Two internal Services (ClusterIP) connect the web tier to the app tier:
 
-- **`natural-subprogram`** → **Natural Subprogram Server** pods (Natural Subprogram
+- **`natural-natsubsrv`** → **Natural Subprogram Server** pods (Natural Subprogram
   Server, Natural Security, Natural), serving calls from the Natural OpenAPI Server.
 - **`natural-webio`** → **Natural Web I/O Server** pods (Natural Web I/O Server,
   Natural Security, Natural), serving the online applications behind the
@@ -106,7 +106,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 
 - Turns existing Natural subprograms into OpenAPI-described REST endpoints without
   code changes.
-- Exposed through its own Service (`natural-openapi`) and ALB endpoint.
+- Exposed through its own Service (`natural-api`) and ALB endpoint.
 - Runs active-active: each API call is handled independently, so every replica can
   serve traffic. Scale with replicas or a Horizontal Pod Autoscaler.
 - HTTPS at the ALB. The server does not authenticate callers itself: it passes the
@@ -117,7 +117,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 
 - Runs the Natural subprograms requested through the Natural OpenAPI Server, in its
   own Deployment, separate from interactive Natural workloads.
-- One replica per zone behind the `natural-subprogram` Service.
+- One replica per zone behind the `natural-natsubsrv` Service.
 - Authenticates each API call: validates the caller's token passed on by the Natural
   OpenAPI Server and runs the subprogram as the impersonated Natural user, with
   Natural Security rules applied.
@@ -125,7 +125,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 ### Natural Availability Server
 
 - Web front end for Natural online applications, running as replicas behind its own
-  Service (`natural-availability`) and ALB endpoint.
+  Service (`natural-online`) and ALB endpoint.
 - Natural session affinity kept in Amazon ElastiCache, so a lost pod or zone does not
   interrupt users.
 - Pods can be drained and updated one by one for maintenance without an outage.
@@ -174,7 +174,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
   tables; also controls traffic between the hub, the workload VPC, and the internet.
 - **AWS Transit Gateway + Site-to-Site VPN** – connects the customer network (with
   Direct Connect) and the hub and workload VPCs.
-- **Amazon Route 53** – public hosted zone for the ALB host names; private hosted
+- **Amazon Route 53** – public hosted zone for the ALB host name; private hosted
   zones for internal names and VPC endpoints.
 - **Amazon API Gateway (optional)** – throttling, versioning, and usage plans in front
   of the Natural OpenAPI Server.

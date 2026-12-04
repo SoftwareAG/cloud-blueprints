@@ -28,7 +28,7 @@ users reach it.
 
 A workspace for developers and internal teams. Every layer runs on one EC2 instance.
 
-- **Development EC2 instance:** Natural OpenAPI Server, Natural Subprogram Server,
+- **Development EC2 instance (`adabas-natural-dev`):** Natural OpenAPI Server, Natural Subprogram Server,
   Natural, and the Natural Development Server (NDV) alongside Adabas for Linux (ADA)
   with Adabas Encryption for Linux (AEL), the Adabas Rest Server, and Adabas Manager. Adabas data sits on encrypted EBS gp3
   volumes, which are enough for development I/O at lower cost.
@@ -47,10 +47,10 @@ The Adabas and Natural layers run on separate instances, so each can be sized,
 secured, and maintained on its own. Suited to INT, UAT, and QA, or to production where
 HA is not required.
 
-- **App EC2 instance:** Natural OpenAPI Server with the Natural Subprogram Server
+- **App EC2 instance (`natural`):** Natural OpenAPI Server with the Natural Subprogram Server
   behind it; Natural Availability Server (NHA) with the Natural Web I/O Server behind
   it; Natural Security and the Natural runtime underneath both.
-- **Data EC2 instance:** Adabas for Linux (ADA) with Adabas Encryption for Linux
+- **Data EC2 instance (`adabas`):** Adabas for Linux (ADA) with Adabas Encryption for Linux
   (AEL), Adabas Rest Server, Adabas Manager, and Natural Batch. Adabas data sits on encrypted EBS volumes (gp3, or io2 for heavy
   I/O). Natural Batch needs its own Natural installation and licence on this instance.
 - **Public ingress:** an internet-facing Application Load Balancer with AWS WAF in the

@@ -50,8 +50,10 @@ project – the diagram shows it with the other shared ingress components.
 
 The Basic blueprint supports three shapes:
 - **Development – Single Instance:** all layers, including the Natural OpenAPI Server
-  and the Natural Subprogram Server, co-located on one VM for simplicity.
-- **Distributed:** the Adabas and Natural layers run on separate VMs, each in its own
+  and the Natural Subprogram Server, co-located on one VM (`adabas-natural-dev`) for
+  simplicity.
+- **Distributed:** the Adabas and Natural layers run on separate VMs (`natural` and
+  `adabas`), each in its own
   Shared VPC subnet, so each layer can be sized, secured, and maintained
   independently. The Natural OpenAPI Server and the Natural Subprogram Server run
   alongside Natural on the application VM.

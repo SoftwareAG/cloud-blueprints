@@ -24,19 +24,20 @@ container images.
 
 Azure Application Gateway + WAF (v2, zone-redundant) receives public HTTPS traffic
 from browser, mobile, and API clients; internal and admin traffic comes in privately
-over ExpressRoute / VPN. Through AGIC the gateway publishes two endpoints, each routed
-to its own Kubernetes Service:
+over ExpressRoute / VPN. Through AGIC the gateway publishes one HTTPS endpoint with a
+path-based rule that routes to two Kubernetes Services:
 
-| Gateway endpoint (example) | Kubernetes Service     | Backend pods                |
-| -------------------------- | ---------------------- | --------------------------- |
-| `https://api.example.com`  | `natural-openapi`      | Natural OpenAPI Server      |
-| `https://nha.example.com`  | `natural-availability` | Natural Availability Server |
+| Path rule      | Kubernetes Service | Backend pods                |
+| -------------- | ------------------ | --------------------------- |
+| `/api/*`       | `natural-api`      | Natural OpenAPI Server      |
+| `/*` (default) | `natural-online`   | Natural Availability Server |
 
-Each endpoint has its own listener, TLS certificate (from Key Vault), WAF policy, and
-health probe, so API traffic and online user traffic can be secured, scaled, and
-monitored independently. Replace the example host names with the customer's own DNS
-names; path-based routing on a single host name (for example `/api` and `/nha`) works
-the same way.
+One listener and TLS certificate (from Key Vault) serve both paths; each Service has
+its own backend pool, WAF policy, and health probe, so API traffic and online user
+traffic can be secured, scaled, and monitored independently. The ingress can strip the
+`/api` prefix (AGIC backend-path-prefix annotation) if the Natural OpenAPI Server does
+not serve under `/api/`. If the API needs its own domain or certificate (for example for partners), host-based
+routing (`api.…` and `nha.…`) works the same way.
 
 AGIC sends traffic straight to pod IPs, so the cluster must use **Azure CNI**
 networking for the gateway in the hub to reach the pods across the peering.
@@ -45,8 +46,8 @@ and can replace AGIC in new deployments.
 
 ### Web tier (`adanat-web` namespace, zones 1–3)
 
-- **Natural OpenAPI Server** and **Natural Availability Server (NHA)** Deployments,
-  one replica per zone, each behind its own Service.
+- **Natural OpenAPI Server** (`natural-api`) and **Natural Availability Server (NHA)**
+  (`natural-online`) Deployments, one replica per zone, each behind its own Service.
 - The Natural Availability Server keeps Natural session affinity in Azure Cache for
   Redis (zone-redundant), so a user's session survives the loss of a Natural
   Availability Server pod or zone.
@@ -55,7 +56,7 @@ and can replace AGIC in new deployments.
 
 Two internal Services (ClusterIP) connect the web tier to the app tier:
 
-- **`natural-subprogram`** → **Natural Subprogram Server** pods (Natural Subprogram
+- **`natural-natsubsrv`** → **Natural Subprogram Server** pods (Natural Subprogram
   Server, Natural Security, Natural), serving calls from the Natural OpenAPI Server.
 - **`natural-webio`** → **Natural Web I/O Server** pods (Natural Web I/O Server,
   Natural Security, Natural), serving the online applications behind the
@@ -109,7 +110,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 
 - Turns existing Natural subprograms into OpenAPI-described REST endpoints without
   code changes.
-- Exposed through its own Service (`natural-openapi`) and gateway endpoint.
+- Exposed through its own Service (`natural-api`) and gateway endpoint.
 - Runs active-active: each API call is handled independently, so every replica can
   serve traffic. Scale with replicas or a Horizontal Pod Autoscaler.
 - HTTPS at the Application Gateway. The server does not authenticate callers itself:
@@ -120,7 +121,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 
 - Runs the Natural subprograms requested through the Natural OpenAPI Server, in its
   own Deployment, separate from interactive Natural workloads.
-- One replica per zone behind the `natural-subprogram` Service.
+- One replica per zone behind the `natural-natsubsrv` Service.
 - Authenticates each API call: validates the caller's token passed on by the Natural
   OpenAPI Server and runs the subprogram as the impersonated Natural user, with
   Natural Security rules applied.
@@ -128,7 +129,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 ### Natural Availability Server
 
 - Web front end for Natural online applications, running as replicas behind its own
-  Service (`natural-availability`) and gateway endpoint.
+  Service (`natural-online`) and gateway endpoint.
 - Natural session affinity kept in Azure Cache for Redis, so a lost pod or zone does
   not interrupt users.
 - Pods can be drained and updated one by one for maintenance without an outage.
@@ -177,7 +178,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
   (UDR); also controls traffic between hub, spoke, and internet.
 - **Virtual Network Gateway** – terminates ExpressRoute / VPN from the customer
   network.
-- **DNS zones** – public zone for the gateway host names; private zones for the
+- **DNS zones** – public zone for the gateway host name; private zones for the
   private AKS API server and `privatelink.*` endpoints, linked to both VNets.
 - **API Management (optional)** – throttling, versioning, and a developer portal in
   front of the Natural OpenAPI Server.

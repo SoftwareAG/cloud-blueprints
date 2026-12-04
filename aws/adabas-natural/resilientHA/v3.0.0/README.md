@@ -22,14 +22,19 @@ Natural (application) components on those instances.
 
 ### Web tier (web subnets, zones A and B)
 
-- **Natural OpenAPI Server** – one Web EC2 instance per zone, active-active.
-- **Natural Availability Server (NHA)** – one Web EC2 instance per zone. The Natural
+- **Natural OpenAPI Server** (`natural-api`) – one Web EC2 instance per zone,
+  active-active.
+- **Natural Availability Server (NHA)** (`natural-online`) – one Web EC2 instance per
+  zone. The Natural
   Availability Server keeps Natural session affinity in **Amazon ElastiCache**
   (Valkey / Redis OSS, Multi-AZ), so a session keeps working when it lands on the
   other Natural Availability Server instance.
 - **Ingress:** an internet-facing Application Load Balancer with AWS WAF (Multi-AZ) in
   the hub VPC is the public HTTPS entry point for browser, mobile, and API clients, in
-  front of both services. API callers present OIDC bearer tokens from IAM Identity
+  front of both services. One HTTPS listener with path-based rules sends `/api/*` to
+  the `natural-api` target group and everything else (`/*`, default rule) to the
+  `natural-online` target group; each target group has its own health check. API
+  callers present OIDC bearer tokens from IAM Identity
   Center or another OIDC provider, which the Natural Subprogram Server validates. Internal and admin traffic from the customer
   network comes in privately over Direct Connect / Site-to-Site VPN.
 
@@ -38,12 +43,14 @@ Natural (application) components on those instances.
 - **Internal Network Load Balancer** (cross-zone) – distributes calls from the web
   tier to healthy App instances in either zone.
 - **App EC2 instances** – each runs Natural, Natural Security, and either the
-  **Natural Subprogram Server** (behind the Natural OpenAPI Server) or the **Natural
-  Web I/O Server** (behind the Natural Availability Server).
+  **Natural Subprogram Server** (`natural-natsubsrv`, behind the Natural OpenAPI
+  Server) or the **Natural Web I/O Server** (`natural-webio`, behind the Natural
+  Availability Server).
 
 ### Data tier (data subnets, zones A, B and C)
 
-- **Adabas Cluster** – three Data EC2 instances, one per zone, each running Adabas for
+- **Adabas Cluster** – three Data EC2 instances (`adabas-1`, `adabas-2`, `adabas-3`),
+  one per zone, each running Adabas for
   Linux (ADA) with Adabas Cluster for Linux (ADC) and Adabas Encryption for Linux
   (AEL), plus the Adabas Rest Server: one **primary** and two **secondaries**. The
   cluster uses a shared-nothing architecture: every node has its own encrypted EBS
@@ -59,12 +66,50 @@ Natural (application) components on those instances.
 
 ### Management (mgmt subnet, zone C)
 
-- **Adabas Manager** – a dedicated EC2 instance that monitors and administers all three
+- **Adabas Manager** (`adabas-manager`) – a dedicated EC2 instance that monitors and administers all three
   Adabas nodes. It has no public ingress and is not published through the ALB.
 - **Admin access:** AWS Systems Manager Session Manager to every EC2 instance – no
   bastion hosts, jump hosts, open SSH ports, or public IPs.
 - Adabas Manager is a single instance; it is not on the request path, so a zone C
   outage does not stop the application.
+
+### Zonal variant – zone affinity and independent scaling
+
+The Zonal diagram (`Resilient HA Zonal v3.0.0`) keeps the same data tier,
+management, and shared services, but changes the web and app tiers so that a request
+stays in one Availability Zone and each component scales on its own. It addresses the
+latency concern for the closely coupled pairs Natural OpenAPI Server → Natural
+Subprogram Server and Natural Availability Server → Natural Web I/O Server.
+
+- **One stack per AZ:** AZ A and AZ B each have their own web and app tiers. A request
+  that reaches a web instance in AZ A is handled by the app tier in AZ A; web-to-app
+  calls never cross AZs.
+- **Auto Scaling groups per component:** each component is its own Auto Scaling group
+  in each AZ – `natural-api`, `natural-online`, `natural-natsubsrv`, and
+  `natural-webio` – so the API path and the online path can be scaled out (1–n
+  instances) without scaling the others.
+- **Internal NLB per AZ:** one internal Network Load Balancer per AZ, with only that
+  AZ's app Auto Scaling groups in its target groups and cross-zone load balancing
+  turned off, replaces the cross-zone internal NLB.
+- **ALB rules:** one HTTPS listener with path-based rules – `/api/*` goes to the
+  `natural-api` target group and the default rule (`/*`) to the `natural-online`
+  target group. Each target group contains the instances of both AZs and has its own
+  health check.
+- **AZ failover:** the ALB health checks take unhealthy instances, or all instances of
+  a failed AZ, out of the target group; traffic then goes to the other AZ
+  automatically. Zone affinity starts at the web tier.
+- **Natural session affinity:** Amazon ElastiCache (Multi-AZ) still holds the Natural
+  Availability Server sessions, so a session survives a move to the other AZ.
+
+Points to confirm with product development before production use:
+
+- **Deep health endpoint:** the health checks only see the web tier. For a failed app
+  tier in one AZ to take that AZ out of the target group, the health endpoint of the
+  Natural OpenAPI Server and the Natural Availability Server must also check its
+  partner in the same AZ (Natural Subprogram Server or Natural Web I/O Server).
+- **`/api` prefix:** the ALB forwards the full path and cannot strip a prefix. The
+  Natural OpenAPI Server must serve its endpoints under `/api/`, or a rewrite must
+  happen in front of it.
 
 ## Key New Products
 
@@ -152,7 +197,10 @@ both channels.
 - **Amazon EC2 (multi-AZ)** – Web, App, and Data instances across zones, plus the
   Adabas Manager instance in zone C.
 - **Subnets** – private web, app, data, and mgmt subnets in each zone.
-- **Internal Network Load Balancer (cross-zone)** – web tier to app tier.
+- **Internal Network Load Balancer (cross-zone)** – web tier to app tier. The Zonal
+  variant uses one internal NLB per AZ, with cross-zone load balancing off, instead.
+- **EC2 Auto Scaling (Zonal variant)** – one Auto Scaling group per component per AZ
+  for the web and app tiers.
 - **Security groups** – one per tier. HTTPS to the web tier only from the ALB, app tier
   only from the web tier, Adabas ports only from the app tier and Adabas Manager,
   Adabas cluster replication ports only between the three Data instances, and no
@@ -195,6 +243,14 @@ alongside it, and agree recovery time and recovery point objectives with the bus
 See the `docs` folder:
 
 - `Adabas and Natural on AWS - Resilient HA v3.0.0.gif` – the reference architecture.
+- `Adabas and Natural on AWS - Resilient HA Zonal v3.0.0.gif` – the Zonal variant: one
+  web/app stack per AZ, Auto Scaling groups per component, an internal NLB per AZ, and
+  path-based ALB rules.
+
+Resource names used in the diagrams: `natural-api` – Natural OpenAPI Server;
+`natural-online` – Natural Availability Server; `natural-natsubsrv` – Natural
+Subprogram Server; `natural-webio` – Natural Web I/O Server; `adabas-1` to
+`adabas-3` – Adabas cluster nodes; `adabas-manager` – Adabas Manager.
 
 Abbreviations: ADA – Adabas for Linux; ADC – Adabas Cluster for Linux; AEL – Adabas
 Encryption for Linux (shown as "Adabas + Encryption" in the diagram); NHA – Natural

@@ -42,6 +42,7 @@ Each blueprint gives you an annotated architecture diagram and layer-by-layer gu
 |---|---|---|
 | **Mainframe / data center exit** | A proven target architecture on IaaS for rehosted A&N applications | Basic → Resilient HA |
 | **Production with high availability** | Zone-redundant web, app and data tiers with a 3-node Adabas cluster | Resilient HA |
+| **Low web-to-app latency, independent scaling** | One web/app stack per zone, so requests stay in their zone and the API and online paths scale on their own | Resilient HA (Zonal variant) |
 | **API enablement of Natural logic** | REST/OpenAPI access to existing Natural subprograms, with no code changes | Any v3.0.0 blueprint |
 | **Browser access to Natural online applications** | Natural Availability Server with shared session state | Resilient HA, Advanced |
 | **Container platform adoption** | The same A&N architecture as workloads on managed Kubernetes | Advanced |
@@ -57,6 +58,7 @@ Current release **v3.0.0**. Each link opens the blueprint's README. The `docs/` 
 |---|---|---|---|
 | **Basic** (VM / IaaS) | [aws/…/basic/v3.0.0](aws/adabas-natural/basic/v3.0.0/README.md) | [azure/…/basic/v3.0.0](azure/adabas-natural/basic/v3.0.0/README.md) | [gcp/…/basic/v3.0.0](gcp/adabas-natural/basic/v3.0.0/README.md) |
 | **Resilient HA** (VM / IaaS, multi-zone) | [aws/…/resilientHA/v3.0.0](aws/adabas-natural/resilientHA/v3.0.0/README.md) | [azure/…/resilientHA/v3.0.0](azure/adabas-natural/resilientHA/v3.0.0/README.md) | [gcp/…/resilientHA/v3.0.0](gcp/adabas-natural/resilientHA/v3.0.0/README.md) |
+| **Resilient HA – Zonal variant** (VM scaling groups, one stack per zone) | [aws/…/resilientHA/v3.0.0 – Zonal](aws/adabas-natural/resilientHA/v3.0.0/README.md#zonal-variant--zone-affinity-and-independent-scaling) | [azure/…/resilientHA/v3.0.0 – Zonal](azure/adabas-natural/resilientHA/v3.0.0/README.md#zonal-variant--zone-affinity-and-independent-scaling) | [gcp/…/resilientHA/v3.0.0 – Zonal](gcp/adabas-natural/resilientHA/v3.0.0/README.md#zonal-variant--zone-affinity-and-independent-scaling) |
 | **Advanced** (managed Kubernetes) | [aws/…/advance/v3.0.0](aws/adabas-natural/advance/v3.0.0/README.md) (EKS) | [azure/…/advance/v3.0.0](azure/adabas-natural/advance/v3.0.0/README.md) (AKS) | [gcp/…/advance/v3.0.0](gcp/adabas-natural/advance/v3.0.0/README.md) (GKE) |
 
 The previous release, **v2.0.0**, is still available in the `v2.0.0/` folder of each blueprint.
@@ -71,6 +73,7 @@ The three models form a maturity path from a single VM to a zone-redundant deplo
 |---|---|---|---|
 | **Basic** | VM / IaaS | Single instance per layer | Development, prototyping, API pilots, test stages, lift-and-shift without HA |
 | **Resilient HA** | VM / IaaS, load balanced | Multiple zones; 3-node Adabas cluster | Production, business continuity, highly available APIs |
+| **Resilient HA – Zonal** | VM / IaaS, scaling groups per zone | One web/app stack per zone; 3-node Adabas cluster | Production where web-to-app calls must stay in one zone and the API and online paths scale independently |
 | **Advanced** | Containers on managed Kubernetes (EKS, AKS, GKE) | 3 zones, horizontal scaling | Production on a standardized container platform, elastic scaling |
 
 ### Basic
@@ -85,17 +88,26 @@ VM-based deployment for getting started quickly. Every layer, including the Natu
 
 Production-grade, highly available deployment in three tiers of private subnets:
 
-- **Web tier.** Natural OpenAPI Server and Natural Availability Server instances in several zones (two on AWS and Azure, three on GCP), behind the provider's L7 load balancer with WAF. The Natural Availability Server keeps session state in a managed Redis/Valkey cache, so any instance can serve any user.
+- **Web tier.** Natural OpenAPI Server (`natural-api`) and Natural Availability Server (`natural-online`) instances in several zones (two on AWS and Azure, three on GCP), behind the provider's L7 load balancer with WAF. One HTTPS listener routes by path: `/api/*` to `natural-api` and `/*` (default) to `natural-online`. The Natural Availability Server keeps session state in a managed Redis/Valkey cache, so any instance can serve any user.
 - **App tier.** Natural Subprogram Server and Natural Web I/O Server instances, with Natural Security, in two zones behind an internal load balancer.
 - **Data tier.** A 3-node, shared-nothing Adabas cluster with one primary and two secondaries, one per zone. Each node runs Adabas for Linux (ADA) with Adabas Cluster for Linux (ADC) and Adabas Encryption for Linux (AEL), plus the Adabas REST Server, on its own encrypted volumes. Natural Batch is installed on every Adabas node and active on one node at a time, and fails over with the cluster.
 - **Management.** An Adabas Manager instance for administration, reached through Session Manager, Azure Bastion or IAP. It is not on the request path.
+
+**Zonal variant.** Each Resilient HA blueprint has a second diagram, *Resilient HA Zonal v3.0.0*, next to the original. It keeps the same data tier, management and shared services, but changes the web and app tiers:
+
+- **One stack per zone.** Each zone has its own web and app tier, so a request that reaches a web server in one zone is handled by the app tier in the same zone. The closely coupled pairs Natural OpenAPI Server → Natural Subprogram Server and Natural Availability Server → Natural Web I/O Server never call across zones.
+- **A scaling group per component and zone.** `natural-api`, `natural-online`, `natural-natsubsrv` and `natural-webio` each run in their own EC2 Auto Scaling group, VM Scale Set or zonal managed instance group. The API path and the online path scale without scaling each other.
+- **One internal load balancer per zone.** It replaces the shared, cross-zone internal load balancer.
+- **Zone failover.** The L7 load balancer's health checks take unhealthy instances, or all instances of a failed zone, out of the backend pool, and traffic goes to the other zone.
+
+Each Resilient HA README describes the Zonal variant in its own section.
 
 ### Advanced
 
 The Resilient HA architecture on managed Kubernetes (**Amazon EKS**, **Azure AKS** or **Google GKE**). The VMs are replaced by Kubernetes workloads that run the official Adabas and Natural container images:
 
-- **Ingress.** AWS Load Balancer Controller (ALB with AWS WAF), Application Gateway Ingress Controller (Application Gateway with WAF) or GKE Gateway (internal Application Load Balancer with Cloud Armor). Each provides one endpoint for the Natural OpenAPI Server and one for the Natural Availability Server.
-- **`adanat-web` namespace.** Natural OpenAPI Server and Natural Availability Server Deployments. This is the only namespace exposed through the ingress.
+- **Ingress.** AWS Load Balancer Controller (ALB with AWS WAF), Application Gateway Ingress Controller (Application Gateway with WAF) or GKE Gateway (internal Application Load Balancer with Cloud Armor). Each provides one HTTPS endpoint with path rules: `/api/*` goes to the `natural-api` Service and `/*` (default) to the `natural-online` Service.
+- **`adanat-web` namespace.** Natural OpenAPI Server (`natural-api`) and Natural Availability Server (`natural-online`) Deployments. This is the only namespace exposed through the ingress.
 - **`adanat` namespace.** Natural Subprogram Server, Natural Web I/O Server and Adabas Manager pods, plus a 3-replica Adabas **StatefulSet** with one pod per zone on zonal persistent volumes. Natural Batch runs as a single pod, a one-replica Deployment or a CronJob, against the Adabas primary. Kubernetes reschedules it if it fails.
 - **Platform controls.** Private cluster API endpoint, network policies between tiers, topology spread across zones, workload identity for pod access to cloud services, and secrets mounted through the Secrets Store CSI driver.
 
@@ -146,6 +158,7 @@ Each provider's native services implement the same architecture:
 | Private connectivity | Direct Connect / Site-to-Site VPN | ExpressRoute / VPN Gateway | Cloud Interconnect / HA VPN + Cloud Router |
 | L7 ingress & WAF | Application Load Balancer + AWS WAF | Application Gateway (WAF_v2) | Internal Application LB + Cloud Armor |
 | Internal load balancing | Network Load Balancer | Azure Load Balancer (internal) | Internal passthrough Network LB |
+| Scaling groups (Resilient HA Zonal) | EC2 Auto Scaling groups | Virtual Machine Scale Sets | Zonal managed instance groups |
 | Network inspection | AWS Network Firewall, Security Groups | Azure Firewall, NSGs | Cloud NGFW, firewall rules |
 | Admin access | Systems Manager Session Manager | Azure Bastion | IAP TCP forwarding |
 | Session cache | ElastiCache (Redis OSS / Valkey) | Azure Cache for Redis | Memorystore (Redis / Valkey) |
@@ -183,7 +196,7 @@ Typical adopters are large, regulated organizations in **banking, insurance, gov
 1. **Pick a cloud provider.** Choose `aws/`, `azure/` or `gcp/`.
 2. **Choose a model.** Pick `basic/`, `resilientHA/` or `advance/` based on your availability and scaling needs. Use the [use cases](#-use-cases) table as a guide.
 3. **Read the versioned README.** For example, [azure/adabas-natural/resilientHA/v3.0.0](azure/adabas-natural/resilientHA/v3.0.0/README.md) covers the network layout, tiers, cloud resources and security model.
-4. **Review the diagrams.** The `docs/` folder holds the architecture diagram for each variant.
+4. **Review the diagrams.** The `docs/` folder holds the architecture diagram for each variant. For Resilient HA it holds both the original and the Zonal diagram.
 5. **Provision and install.** Build the cloud resources with your organization's IaC tooling (for example Terraform, CloudFormation or Bicep). Then install the Adabas and Natural components, or deploy the container images for Advanced, following the product documentation.
 
 ---
@@ -224,7 +237,7 @@ Blueprints are versioned per provider and model. Earlier releases stay in their 
 
 | Version | Scope | Highlights |
 |---|---|---|
-| **v3.0.0** | AWS, Azure, GCP | Adds the **Natural OpenAPI Server** and **Natural Subprogram Server** to every blueprint. Existing Natural subprograms become REST endpoints described by OpenAPI, with no changes to the Natural code, and API calls run in their own server processes under Natural Security. |
+| **v3.0.0** | AWS, Azure, GCP | Adds the **Natural OpenAPI Server** and **Natural Subprogram Server** to every blueprint. Existing Natural subprograms become REST endpoints described by OpenAPI, with no changes to the Natural code, and API calls run in their own server processes under Natural Security. Adds the **Resilient HA Zonal** variant (one web/app stack per zone, scaling groups per component), path-based ingress (`/api/*` → `natural-api`, `/*` → `natural-online`) and consistent resource names. |
 | **v2.0.0** | AWS, Azure, GCP | Basic, Resilient HA and Advanced blueprints for all three providers, including the Natural Availability Server |
 
 ---

@@ -21,14 +21,16 @@ the Adabas (data) and Natural (application) components on those virtual machines
 
 ### Web tier (Web subnet, zones 1 and 2)
 
-- **Natural OpenAPI Server** – one Web VM per zone, active-active.
-- **Natural Availability Server (NHA)** – one Web VM per zone. The Natural
+- **Natural OpenAPI Server** (`natural-api`) – one Web VM per zone, active-active.
+- **Natural Availability Server (NHA)** (`natural-online`) – one Web VM per zone. The Natural
   Availability Server keeps Natural session affinity in **Azure Cache for Redis**
   (zone-redundant), so a session keeps working when it lands on the other Natural
   Availability Server instance.
 - **Ingress:** Azure Application Gateway + WAF (v2, zone-redundant) in the hub VNet
   is the public HTTPS entry point for browser, mobile, and API clients, in front of
-  both services. API callers present OIDC bearer tokens from Microsoft Entra ID,
+  both services. One HTTPS listener with a path-based rule sends `/api/*` to the
+  `natural-api` backend pool and everything else (`/*`) to the `natural-online`
+  backend pool; each pool has its own HTTP settings and health probe. API callers present OIDC bearer tokens from Microsoft Entra ID,
   which the Natural Subprogram Server validates. Internal and admin traffic
   from the customer network comes in privately over ExpressRoute / VPN.
 
@@ -37,12 +39,12 @@ the Adabas (data) and Natural (application) components on those virtual machines
 - **Internal Load Balancer** (Standard SKU, zone-redundant) – distributes calls from
   the web tier to healthy App VMs in either zone.
 - **App VMs** – each runs Natural, Natural Security, and either the **Natural
-  Subprogram Server** (behind the Natural OpenAPI Server) or the **Natural Web I/O
-  Server** (behind the Natural Availability Server).
+  Subprogram Server** (`natural-natsubsrv`, behind the Natural OpenAPI Server) or the
+  **Natural Web I/O Server** (`natural-webio`, behind the Natural Availability Server).
 
 ### Data tier (Data subnet, zones 1, 2 and 3)
 
-- **Adabas Cluster** – three Data VMs, one per zone, each running Adabas for Linux
+- **Adabas Cluster** – three Data VMs (`adabas-1`, `adabas-2`, `adabas-3`), one per zone, each running Adabas for Linux
   (ADA) with Adabas Cluster for Linux (ADC) and Adabas Encryption for Linux (AEL), plus
   the Adabas Rest Server: one **primary** and two **secondaries**. The cluster
   uses a shared-nothing architecture: every node has its own Premium SSD managed
@@ -58,15 +60,55 @@ the Adabas (data) and Natural (application) components on those virtual machines
 
 ### Management (Mgmt subnet, zone 3)
 
-- **Adabas Manager** – a dedicated VM that monitors and administers all three Adabas
+- **Adabas Manager** (`adabas-manager`) – a dedicated VM that monitors and administers all three Adabas
   nodes. It has no public ingress and is not published through the Application
   Gateway.
-- **Jumphost** – a VM with admin tools that reaches all workload VMs over SSH.
+- **Jumphost** (`jumphost`) – a VM with admin tools that reaches all workload VMs over SSH.
 - **Admin access:** Azure Bastion (Standard SKU) to the Jumphost and to Adabas Manager.
   Administrators on the customer network can also reach Adabas Manager privately by
   its private DNS name over ExpressRoute / VPN.
 - Both management VMs are single instances; they are not on the request path, so a
   zone 3 outage does not stop the application.
+
+### Zonal variant – zone affinity and independent scaling
+
+The Zonal diagram (`Resilient HA Zonal v3.0.0`) keeps the same data tier,
+management, and shared services, but changes the web and app tiers so that a request
+stays in one zone and each component scales on its own. It addresses the latency
+concern for the closely coupled pairs Natural OpenAPI Server → Natural Subprogram
+Server and Natural Availability Server → Natural Web I/O Server.
+
+- **One stack per zone:** zones 1 and 2 each have their own web and app tiers. A
+  request that reaches a web server in zone 1 is handled by the app tier in zone 1;
+  web-to-app calls never cross zones.
+- **VM Scale Sets per component:** each component is its own VM Scale Set in each
+  zone – `natural-api`, `natural-online`, `natural-natsubsrv`, and `natural-webio` –
+  so the API path and the online path can be scaled out (1–n instances) without
+  scaling the others.
+- **Zonal internal load balancers:** one Standard internal load balancer per zone,
+  with a zonal frontend and only that zone's app scale sets in its backend pools,
+  replaces the zone-redundant internal load balancer.
+- **Application Gateway rules:** one HTTPS listener with a path-based rule –
+  `/api/*` goes to the `natural-api` backend pool and `/*` (default) to the
+  `natural-online` backend pool. Each pool contains the scale sets of both zones and
+  has its own HTTP settings and health probe.
+- **Zone failover:** the Application Gateway health probes take unhealthy instances,
+  or all instances of a failed zone, out of the pool; traffic then goes to the other
+  zone automatically. The Application Gateway has no zone preference – it balances
+  across all healthy instances, and zone affinity starts at the web tier.
+- **Natural session affinity:** Azure Cache for Redis (zone-redundant) still holds
+  the Natural Availability Server sessions, so a session survives a move to the other
+  zone.
+
+Points to confirm with product development before production use:
+
+- **Deep health endpoint:** the probes only see the web tier. For a failed app tier
+  in one zone to take that zone out of the pool, the health endpoint of the Natural
+  OpenAPI Server and the Natural Availability Server must also check its partner in
+  the same zone (Natural Subprogram Server or Natural Web I/O Server).
+- **`/api` prefix:** the Application Gateway forwards the full path. Either the
+  Natural OpenAPI Server serves its endpoints under `/api/`, or a rewrite rule on
+  the Application Gateway removes the prefix.
 
 ## Key New Products
 
@@ -158,7 +200,10 @@ both channels.
 - **Azure Virtual Machines (multi-zone)** – Web, App, and Data VMs across zones, plus
   the management VMs in zone 3.
 - **Subnets** – Web, App, Data, and Mgmt subnets (subnets span all zones).
-- **Internal Load Balancer (Standard, zone-redundant)** – web tier to app tier.
+- **Internal Load Balancer (Standard, zone-redundant)** – web tier to app tier. The
+  Zonal variant uses one zonal internal load balancer per zone instead.
+- **VM Scale Sets (Zonal variant)** – one scale set per component per zone for the
+  web and app tiers.
 - **Network Security Groups (NSG)** – one per subnet. HTTPS to the web tier only from
   the Application Gateway, app tier only from the web tier, Adabas ports only from
   the app tier and Adabas Manager, Adabas cluster replication ports only between the
@@ -201,6 +246,15 @@ business.
 See the `docs` folder:
 
 - `Adabas and Natural on Azure - Resilient HA v3.0.0.gif` – the reference architecture.
+- `Adabas and Natural on Azure - Resilient HA Zonal v3.0.0.gif` – the Zonal variant:
+  one web/app stack per zone, VM Scale Sets per component, zonal internal load
+  balancers, and path-based Application Gateway rules.
+
+Resource names used in the diagrams: `natural-api` – Natural OpenAPI Server;
+`natural-online` – Natural Availability Server; `natural-natsubsrv` – Natural
+Subprogram Server; `natural-webio` – Natural Web I/O Server; `adabas-1` to
+`adabas-3` – Adabas cluster nodes; `adabas-manager` – Adabas Manager; `jumphost` –
+Jumphost.
 
 Abbreviations: ADA – Adabas for Linux; ADC – Adabas Cluster for Linux; AEL – Adabas
 Encryption for Linux (shown as "Adabas + Encryption" in the diagram); NHA – Natural

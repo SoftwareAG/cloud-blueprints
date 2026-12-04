@@ -37,29 +37,31 @@ checks in the host project.
 
 ## Architecture Layers
 - **Ingress (service project):** an internal Application Load Balancer with Cloud
-  Armor receives client HTTPS traffic. Through a Kubernetes Gateway and two HTTPRoutes
-  it publishes two endpoints, each routed to its own Kubernetes Service in the cluster
-  (container-native load balancing to pod IPs):
+  Armor receives client HTTPS traffic. Through a Kubernetes Gateway and an HTTPRoute
+  with path rules it publishes one HTTPS endpoint that routes to two Kubernetes
+  Services in the cluster (container-native load balancing to pod IPs):
 
-  | Gateway listener (example)       | Kubernetes Service     | Backend pods                  |
-  | -------------------------------- | ---------------------- | ----------------------------- |
-  | `https://api.adanat.example.com` | `natural-openapi`      | Natural OpenAPI Server        |
-  | `https://nha.adanat.example.com` | `natural-availability` | Natural Availability Server   |
+  | Path rule      | Kubernetes Service | Backend pods                  |
+  | -------------- | ------------------ | ----------------------------- |
+  | `/api/*`       | `natural-api`      | Natural OpenAPI Server        |
+  | `/*` (default) | `natural-online`   | Natural Availability Server   |
 
-  Each endpoint has its own TLS certificate (from Certificate Manager), Cloud Armor
-  policy (`GCPBackendPolicy`), and health check (`HealthCheckPolicy`), so API traffic
-  and online user traffic can be secured, scaled, and monitored independently. Replace
-  the example host names with the customer's own DNS names; path-based routing on a
-  single host name (for example `/api` and `/nha`) works the same way.
+  One listener and TLS certificate (from Certificate Manager) serve both paths; each
+  Service has its own Cloud Armor policy (`GCPBackendPolicy`) and health check
+  (`HealthCheckPolicy`), so API traffic and online user traffic can be secured,
+  scaled, and monitored independently. An HTTPRoute URL rewrite can strip the `/api`
+  prefix if the Natural OpenAPI Server does not serve under `/api/`. If the API needs
+  its own domain or certificate, host-based routing (`api.…` and `nha.…`) works the
+  same way.
 - **Web tier (`adanat-web` namespace):** Deployments for the **Natural OpenAPI Server**
-  and the **Natural Availability Server**, each with at least one replica per zone and
+  (`natural-api`) and the **Natural Availability Server** (`natural-online`), each with at least one replica per zone and
   each behind its own Service. The Natural Availability Server replicas keep session
   state in Memorystore, so any replica can serve any user.
 - **App tier (`adanat` namespace):** an internal Kubernetes Service (ClusterIP)
   distributes calls from the web tier to:
-  - **Natural Subprogram Server** pods (Natural Subprogram Server, Natural Security,
-    Natural) in zones `europe-west3-a` and `-b`, serving the API calls.
-  - **Natural Web/IO** pods (Natural Web/IO, Natural Security, Natural) in zones `-a`
+  - **Natural Subprogram Server** pods (`natural-natsubsrv`: Natural Subprogram Server,
+    Natural Security, Natural) in zones `europe-west3-a` and `-b`, serving the API calls.
+  - **Natural Web/IO** pods (`natural-webio`: Natural Web/IO, Natural Security, Natural) in zones `-a`
     and `-b`, serving the online applications.
   - an **Adabas Manager** pod in zone `-c` for database administration. Administrators
     connect with IAP TCP forwarding to the admin VM and reach the pod through the
@@ -82,8 +84,7 @@ checks in the host project.
 
 ### Namespaces
 - **`adanat-web`** – the web-facing tier: Natural OpenAPI Server and Natural
-  Availability Server, with the `natural-openapi` and `natural-availability`
-  Services. It is the only namespace exposed through the Gateway.
+  Availability Server, with the `natural-api` and `natural-online` Services. It is the only namespace exposed through the Gateway.
 - **`adanat`** – the Adabas and Natural core: Natural Subprogram Server, Natural
   Web/IO, Natural Batch, Adabas Manager, and the Adabas cluster StatefulSet. It is
   reachable only from `adanat-web` and from administrators.
@@ -103,8 +104,8 @@ and node pools must have capacity in all three zones (use a StorageClass with
 ### Natural OpenAPI Server
 - Turns existing Natural subprograms into OpenAPI-described REST endpoints without
   code changes.
-- Exposed through its own Service (`natural-openapi`) and Gateway endpoint
-  (e.g. `https://api.adanat.example.com`).
+- Exposed through its own Service (`natural-api`) and the Gateway path
+  `/api/*`.
 - Runs active-active: each API call is handled independently, so every replica
   behind the Service can serve traffic. Scale with replicas or a Horizontal Pod
   Autoscaler.
@@ -125,8 +126,8 @@ and node pools must have capacity in all three zones (use a StorageClass with
 
 ### Natural Availability Server
 - Web front end for Natural online applications, running as multiple replicas behind
-  its own Service (`natural-availability`) and Gateway endpoint
-  (e.g. `https://nha.adanat.example.com`).
+  its own Service (`natural-online`) and the Gateway default
+  path `/*`.
 - Session and application state held in Memorystore, so a lost pod or zone does not
   interrupt users.
 - Pods can be drained and updated one by one for maintenance without an outage.

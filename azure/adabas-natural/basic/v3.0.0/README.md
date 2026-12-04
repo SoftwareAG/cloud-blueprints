@@ -27,7 +27,7 @@ it.
 
 A workspace for developers and internal teams. Every layer runs on one VM.
 
-- **Development VM:** Natural OpenAPI Server, Natural Subprogram Server, Natural, and
+- **Development VM (`adabas-natural-dev`):** Natural OpenAPI Server, Natural Subprogram Server, Natural, and
   the Natural Development Server (NDV) alongside Adabas for Linux (ADA) with Adabas
   Encryption for Linux (AEL), the Adabas Rest Server, and Adabas Manager. Adabas data sits on Standard SSD managed disks, which
   are enough for development I/O at lower cost.
@@ -45,10 +45,10 @@ The Adabas and Natural layers run on separate VMs, so each can be sized, secured
 maintained on its own. Suited to INT, UAT, and QA, or to production where HA is not
 required.
 
-- **Application VM:** Natural OpenAPI Server with the Natural Subprogram Server behind
+- **Application VM (`natural`):** Natural OpenAPI Server with the Natural Subprogram Server behind
   it; Natural Availability Server (NHA) with the Natural Web I/O Server behind it;
   Natural Security and the Natural runtime underneath both.
-- **Data VM:** Adabas for Linux (ADA) with Adabas Encryption for Linux (AEL), Adabas
+- **Data VM (`adabas`):** Adabas for Linux (ADA) with Adabas Encryption for Linux (AEL), Adabas
   Rest Server, Adabas Manager, and Natural Batch.
   Adabas data sits on Premium SSD managed disks. Natural Batch needs its own Natural
   installation and licence on this VM.

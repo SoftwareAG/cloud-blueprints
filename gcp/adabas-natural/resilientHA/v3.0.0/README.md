@@ -29,33 +29,33 @@ Engine VMs.
 
 ## Architecture Layers
 - **Ingress (host project):** an internal Application Load Balancer with Cloud Armor
-  receives client HTTPS traffic and routes it by host name to two backend services in
+  receives client HTTPS traffic and routes it by URL path to two backend services in
   the service project (cross-project service referencing):
 
-  | Load balancer rule (example)     | Backend service        | Backends                      |
-  | -------------------------------- | ---------------------- | ----------------------------- |
-  | `https://api.adanat.example.com` | `natural-openapi`      | Natural OpenAPI Server        |
-  | `https://nha.adanat.example.com` | `natural-availability` | Natural Availability Server   |
+  | URL map path rule | Backend service  | Backends                      |
+  | ----------------- | ---------------- | ----------------------------- |
+  | `/api/*`          | `natural-api`    | Natural OpenAPI Server        |
+  | `/*` (default)    | `natural-online` | Natural Availability Server   |
 
-  Each rule has its own TLS certificate (from Certificate Manager), Cloud Armor rules,
-  and health check, so API traffic and online user traffic can be secured, scaled, and
-  monitored independently. Each backend service uses a regional managed instance group
-  spread across the three zones. Replace the example host names with the customer's
-  own DNS names; path-based rules on a single host name (for example `/api` and `/nha`)
-  work the same way.
-- **Web tier (web subnet):** **Natural OpenAPI Server** and **Natural Availability
-  Server** VMs in all three zones. The Natural Availability Server VMs keep session
+  One HTTPS frontend and TLS certificate (from Certificate Manager) serve both paths.
+  Each backend service has its own Cloud Armor policy and health check, so API traffic
+  and online user traffic can be secured, scaled, and monitored independently. Each
+  backend service uses a regional managed instance group spread across the three
+  zones. The Natural OpenAPI Server must serve its endpoints under `/api/`, or a URL
+  rewrite on the load balancer removes the prefix.
+- **Web tier (web subnet):** **Natural OpenAPI Server** (`natural-api`) and **Natural
+  Availability Server** (`natural-online`) VMs in all three zones. The Natural Availability Server VMs keep session
   state in Memorystore, so any VM can serve any user.
 - **App tier (app subnet):** an internal passthrough Network Load Balancer distributes
   calls from the web tier to:
-  - **Natural Subprogram Server** VMs (Natural Subprogram Server, Natural Security,
-    Natural) in zones `europe-west3-a` and `-b`, serving the API calls.
-  - **Natural Web/IO** VMs (Natural Web/IO, Natural Security, Natural) in zones `-a`
+  - **Natural Subprogram Server** VMs (`natural-natsubsrv`: Natural Subprogram Server,
+    Natural Security, Natural) in zones `europe-west3-a` and `-b`, serving the API calls.
+  - **Natural Web/IO** VMs (`natural-webio`: Natural Web/IO, Natural Security, Natural) in zones `-a`
     and `-b`, serving the online applications.
-  - an **Adabas Manager** VM in zone `-c` for database administration, reached by
+  - an **Adabas Manager** VM (`adabas-manager`) in zone `-c` for database administration, reached by
     administrators through IAP TCP forwarding.
 - **Data tier (data subnet):** a 3-node **Adabas cluster** with one VM per zone
-  (primary in `-a`, secondaries in `-b` and `-c`). Each VM runs Adabas for Linux (ADA)
+  (`adabas-1` primary in `-a`, `adabas-2` and `adabas-3` secondaries in `-b` and `-c`). Each VM runs Adabas for Linux (ADA)
   with Adabas Cluster for Linux (ADC) and Adabas Encryption for Linux (AEL), plus the
   Adabas REST Server, on its own Hyperdisk Balanced volumes (CMEK) for ASSO/DATA/WORK.
   The primary handles reads and writes over **ADATCP/S** and synchronizes to the
@@ -63,6 +63,44 @@ Engine VMs.
 - **Natural Batch:** runs on each Adabas VM. The VM in zone `-a` is the **primary** and
   runs batch jobs against the Adabas primary; the VMs in zones `-b` and `-c` are
   **failover** instances that take over if the primary or its zone is lost.
+
+### Zonal variant – zone affinity and independent scaling
+The Zonal diagram (`Resilient HA Zonal v3.0.0`) keeps the same data tier, Adabas
+Manager, host project, and shared services, but changes the web and app tiers so that
+a request stays in one zone and each component scales on its own. It addresses the
+latency concern for the closely coupled pairs Natural OpenAPI Server → Natural
+Subprogram Server and Natural Availability Server → Natural Web/IO.
+
+- **One stack per zone:** zones `europe-west3-a` and `-b` each have their own web and
+  app tiers. A request that reaches a web VM in zone `-a` is handled by the app tier
+  in zone `-a`; web-to-app calls never cross zones. Zone `-c` keeps Adabas Manager
+  and the third Adabas node only.
+- **Zonal managed instance groups per component:** each component is its own zonal
+  MIG in each zone – `natural-api`, `natural-online`, `natural-natsubsrv`, and
+  `natural-webio` – so the API path and the online path can be scaled out (1–n
+  instances, autoscaling) without scaling the others.
+- **Internal passthrough Network Load Balancer per zone:** one internal passthrough
+  NLB per zone, with only that zone's app MIGs as backends, replaces the shared
+  internal passthrough NLB.
+- **URL map with path rules:** the internal Application Load Balancer uses one HTTPS
+  listener and a URL map – `/api/*` goes to the `natural-api` backend service and
+  `/*` (default) to the `natural-online` backend service. Each backend service has
+  the MIGs of both zones as backends and its own health check.
+- **Zone failover:** the health checks take unhealthy instances, or all instances of
+  a failed zone, out of the backend service; traffic then goes to the other zone
+  automatically. The load balancer has no zone preference – it balances across all
+  healthy backends, and zone affinity starts at the web tier.
+- **Natural session affinity:** Memorystore still holds the Natural Availability
+  Server sessions, so a session survives a move to the other zone.
+
+Points to confirm with product development before production use:
+- **Deep health endpoint:** the health checks only see the web tier. For a failed app
+  tier in one zone to take that zone out of the backend service, the health endpoint
+  of the Natural OpenAPI Server and the Natural Availability Server must also check
+  its partner in the same zone (Natural Subprogram Server or Natural Web/IO).
+- **`/api` prefix:** the load balancer forwards the full path. Either the Natural
+  OpenAPI Server serves its endpoints under `/api/`, or a URL rewrite in the URL map
+  removes the prefix.
 
 ## Key New Products
 
@@ -132,7 +170,8 @@ both channels.
   OpenAPI Server and Natural Availability Server VMs. Requires a proxy-only subnet in
   the region.
 - **Internal passthrough Network Load Balancer** – distributes calls from the web tier
-  to healthy Natural Subprogram Server and Natural Web/IO VMs.
+  to healthy Natural Subprogram Server and Natural Web/IO VMs. The Zonal variant uses
+  one internal passthrough NLB per zone instead.
 - **Cloud Interconnect / HA VPN + Cloud Router** – connects the customer network to
   the Shared VPC.
 - **Cloud NGFW & Firewall Rules** – tier-scoped rules; HTTPS to the web tier only from
@@ -159,7 +198,15 @@ both channels.
 
 ## Architecture Diagrams
 See the `docs` folder:
-- `Adabas and Natural on GCP - Resilient HA-v3.0.0.gif`
+- `Adabas and Natural on GCP - Resilient HA-v3.0.0.gif` – the reference architecture.
+- `Adabas and Natural on GCP - Resilient HA Zonal v3.0.0.gif` – the Zonal variant: one
+  web/app stack per zone, zonal MIGs per component, an internal passthrough NLB per
+  zone, and path-based URL map rules.
+
+Resource names used in the diagrams: `natural-api` – Natural OpenAPI Server;
+`natural-online` – Natural Availability Server; `natural-natsubsrv` – Natural
+Subprogram Server; `natural-webio` – Natural Web/IO; `adabas-1` to `adabas-3` –
+Adabas cluster nodes; `adabas-manager` – Adabas Manager.
 
 Abbreviations: ADA – Adabas for Linux; ADC – Adabas Cluster for Linux; AEL – Adabas
 Encryption for Linux (shown as "Adabas + Encryption" in the diagram); RBAC – Role-Based Access Control (Adabas Role-based Security).
