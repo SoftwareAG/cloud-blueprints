@@ -66,7 +66,8 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 ### Data tier (`adanat` namespace, zones 1–3)
 
 - **Adabas Cluster** – a 3-replica **StatefulSet** (`adabas-0`, `adabas-1`,
-  `adabas-2`), one pod per zone. Each pod runs Adabas with AEL and the Adabas Rest
+  `adabas-2`), one pod per zone. Each pod runs Adabas for Linux (ADA) with Adabas
+  Cluster for Linux (ADC) and Adabas Encryption for Linux (AEL), plus the Adabas Rest
   Server, and has its own zonal Premium SSD persistent volume (shared-nothing).
 - **Primary and secondaries:** one pod is the primary and takes all read/write (R/W)
   calls over **ADATCP/S**; the other two are secondaries that also serve reads.
@@ -142,6 +143,29 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 - Data encrypted at rest by Adabas Encryption for Linux (AEL) and Disk Encryption
   Sets.
 
+### Adabas Products and Features
+
+| Product / feature                 | Where                        | Role in this blueprint                                |
+|-----------------------------------|------------------------------|-------------------------------------------------------|
+| Adabas for Linux (ADA)            | All three Adabas pods        | Adabas database in each StatefulSet pod               |
+| Adabas Cluster for Linux (ADC)    | All three Adabas pods        | Primary/secondary cluster with SYNC replication       |
+| Adabas Encryption for Linux (AEL) | All three Adabas pods        | Encrypts Adabas data at rest on every pod's volume    |
+| Adabas Role-based Security (RBAC) | Adabas cluster               | Grants Adabas administration and access by role       |
+
+- **Adabas for Linux (ADA)** – the Adabas database server, with the Adabas Rest Server
+  in the same pod and Adabas Manager in its own pod.
+- **Adabas Cluster for Linux (ADC)** – joins the three Adabas pods into one
+  shared-nothing cluster: one primary for read/write, two secondaries that also serve
+  reads, SYNC replication between all three, and automatic failover to a secondary.
+- **Adabas Encryption for Linux (AEL)** – encrypts the Adabas database files on every
+  pod's persistent volume, so the data stays protected even if a volume, snapshot, or
+  backup is copied. It works on top of Disk Encryption Sets, which encrypt the managed
+  disks underneath.
+- **Adabas Role-based Security (RBAC)** – restricts access by the roles assigned to a
+  user and the permissions assigned to each role, at a broad or granular level, so
+  each user gets only the privileges their tasks need. Adabas RBAC is separate from Kubernetes RBAC, which controls who can
+  manage the cluster resources.
+
 ## Cloud & Security Resources
 
 ### Hub VNet – connectivity & security
@@ -211,8 +235,10 @@ See the `docs` folder:
 
 - `Adabas and Natural on Azure - Advanced AKS v3.0.0.gif` – the reference architecture.
 
-Abbreviations: AEL – Adabas Encryption for Linux; NHA – Natural Availability Server;
-AGIC – Application Gateway Ingress Controller.
+Abbreviations: ADA – Adabas for Linux; ADC – Adabas Cluster for Linux; AEL – Adabas
+Encryption for Linux (shown as "Adabas + Encryption" in the diagram); NHA – Natural
+Availability Server; RBAC – Role-Based Access Control (Adabas Role-based Security); AGIC – Application Gateway
+Ingress Controller.
 
 ## Intended Use
 

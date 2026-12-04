@@ -55,8 +55,9 @@ Engine VMs.
   - an **Adabas Manager** VM in zone `-c` for database administration, reached by
     administrators through IAP TCP forwarding.
 - **Data tier (data subnet):** a 3-node **Adabas cluster** with one VM per zone
-  (primary in `-a`, secondaries in `-b` and `-c`). Each VM runs Adabas with AEL and the
-  Adabas REST Server on its own Hyperdisk Balanced volumes (CMEK) for ASSO/DATA/WORK.
+  (primary in `-a`, secondaries in `-b` and `-c`). Each VM runs Adabas for Linux (ADA)
+  with Adabas Cluster for Linux (ADC) and Adabas Encryption for Linux (AEL), plus the
+  Adabas REST Server, on its own Hyperdisk Balanced volumes (CMEK) for ASSO/DATA/WORK.
   The primary handles reads and writes over **ADATCP/S** and synchronizes to the
   secondaries, which serve reads.
 - **Natural Batch:** runs on each Adabas VM. The VM in zone `-a` is the **primary** and
@@ -102,6 +103,27 @@ zones, Natural business logic can be offered as highly available APIs alongside 
 existing online applications. The same resilient application and data layers serve
 both channels.
 
+## Adabas Products and Features
+
+| Product / feature                 | Where                        | Role in this blueprint                                |
+|-----------------------------------|------------------------------|-------------------------------------------------------|
+| Adabas for Linux (ADA)            | All three Adabas VMs         | Adabas database on each cluster node                  |
+| Adabas Cluster for Linux (ADC)    | All three Adabas VMs         | Primary/secondary cluster with SYNC replication       |
+| Adabas Encryption for Linux (AEL) | All three Adabas VMs         | Encrypts Adabas data at rest on every node            |
+| Adabas Role-based Security (RBAC) | Adabas cluster               | Grants Adabas administration and access by role       |
+
+- **Adabas for Linux (ADA)** – the Adabas database server, with the Adabas REST Server
+  beside it on each Adabas VM and Adabas Manager on its own VM.
+- **Adabas Cluster for Linux (ADC)** – joins the three Adabas nodes into one
+  shared-nothing cluster: one primary for read/write, two secondaries that also serve
+  reads, SYNC replication between all three, and automatic failover to a secondary.
+- **Adabas Encryption for Linux (AEL)** – encrypts the Adabas database files on every
+  node, so the data stays protected even if a disk, snapshot, or backup is copied. It
+  works on top of CMEK disk encryption, which encrypts the volumes underneath.
+- **Adabas Role-based Security (RBAC)** – restricts access by the roles assigned to a
+  user and the permissions assigned to each role, at a broad or granular level, so
+  each user gets only the privileges their tasks need.
+
 ## Cloud & Security Resources
 - **Compute Engine (multi-zone)** – web, application, and data VMs across three zones,
   web and app tiers in regional managed instance groups.
@@ -138,6 +160,9 @@ both channels.
 ## Architecture Diagrams
 See the `docs` folder:
 - `Adabas and Natural on GCP - Resilient HA-v3.0.0.gif`
+
+Abbreviations: ADA – Adabas for Linux; ADC – Adabas Cluster for Linux; AEL – Adabas
+Encryption for Linux (shown as "Adabas + Encryption" in the diagram); RBAC – Role-Based Access Control (Adabas Role-based Security).
 
 ## Intended Use
 Production workloads requiring high availability, business continuity, disaster

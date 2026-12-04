@@ -43,8 +43,9 @@ Natural (application) components on those instances.
 
 ### Data tier (data subnets, zones A, B and C)
 
-- **Adabas Cluster** – three Data EC2 instances, one per zone, each running Adabas
-  (with AEL) and the Adabas Rest Server: one **primary** and two **secondaries**. The
+- **Adabas Cluster** – three Data EC2 instances, one per zone, each running Adabas for
+  Linux (ADA) with Adabas Cluster for Linux (ADC) and Adabas Encryption for Linux
+  (AEL), plus the Adabas Rest Server: one **primary** and two **secondaries**. The
   cluster uses a shared-nothing architecture: every node has its own encrypted EBS
   volumes (gp3 / io2), and **SYNC replication** runs between all three nodes, so every
   node holds the current data at all times.
@@ -106,6 +107,27 @@ With the Natural OpenAPI Server and the Natural Subprogram Server deployed acros
 zones, Natural business logic can be offered as highly available APIs alongside the
 existing online applications. The same resilient application and data tiers serve
 both channels.
+
+## Adabas Products and Features
+
+| Product / feature                 | Where                        | Role in this blueprint                                |
+|-----------------------------------|------------------------------|-------------------------------------------------------|
+| Adabas for Linux (ADA)            | All three Data instances     | Adabas database on each cluster node                  |
+| Adabas Cluster for Linux (ADC)    | All three Data instances     | Primary/secondary cluster with SYNC replication       |
+| Adabas Encryption for Linux (AEL) | All three Data instances     | Encrypts Adabas data at rest on every node            |
+| Adabas Role-based Security (RBAC) | Adabas cluster               | Grants Adabas administration and access by role       |
+
+- **Adabas for Linux (ADA)** – the Adabas database server, with the Adabas Rest Server
+  beside it on each Data instance and Adabas Manager on its own instance.
+- **Adabas Cluster for Linux (ADC)** – joins the three Adabas nodes into one
+  shared-nothing cluster: one primary for read/write, two secondaries that also serve
+  reads, SYNC replication between all three, and automatic failover to a secondary.
+- **Adabas Encryption for Linux (AEL)** – encrypts the Adabas database files on every
+  node, so the data stays protected even if a volume, snapshot, or backup is copied.
+  It works on top of KMS-encrypted EBS, which encrypts the volumes underneath.
+- **Adabas Role-based Security (RBAC)** – restricts access by the roles assigned to a
+  user and the permissions assigned to each role, at a broad or granular level, so
+  each user gets only the privileges their tasks need.
 
 ## Cloud & Security Resources
 
@@ -174,7 +196,9 @@ See the `docs` folder:
 
 - `Adabas and Natural on AWS - Resilient HA v3.0.0.gif` – the reference architecture.
 
-Abbreviations: AEL – Adabas Encryption for Linux; NHA – Natural Availability Server.
+Abbreviations: ADA – Adabas for Linux; ADC – Adabas Cluster for Linux; AEL – Adabas
+Encryption for Linux (shown as "Adabas + Encryption" in the diagram); NHA – Natural
+Availability Server; RBAC – Role-Based Access Control (Adabas Role-based Security).
 
 ## Intended Use
 

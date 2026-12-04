@@ -29,8 +29,8 @@ users reach it.
 A workspace for developers and internal teams. Every layer runs on one EC2 instance.
 
 - **Development EC2 instance:** Natural OpenAPI Server, Natural Subprogram Server,
-  Natural, and the Natural Development Server (NDV) alongside Adabas (with AEL), the
-  Adabas Rest Server, and Adabas Manager. Adabas data sits on encrypted EBS gp3
+  Natural, and the Natural Development Server (NDV) alongside Adabas for Linux (ADA)
+  with Adabas Encryption for Linux (AEL), the Adabas Rest Server, and Adabas Manager. Adabas data sits on encrypted EBS gp3
   volumes, which are enough for development I/O at lower cost.
 - **No public ingress:** there is no load balancer. Internal users and testers call
   the Natural OpenAPI Server over HTTPS, developers use terminal emulation over SSH
@@ -50,8 +50,8 @@ HA is not required.
 - **App EC2 instance:** Natural OpenAPI Server with the Natural Subprogram Server
   behind it; Natural Availability Server (NHA) with the Natural Web I/O Server behind
   it; Natural Security and the Natural runtime underneath both.
-- **Data EC2 instance:** Adabas (with AEL), Adabas Rest Server, Adabas Manager, and
-  Natural Batch. Adabas data sits on encrypted EBS volumes (gp3, or io2 for heavy
+- **Data EC2 instance:** Adabas for Linux (ADA) with Adabas Encryption for Linux
+  (AEL), Adabas Rest Server, Adabas Manager, and Natural Batch. Adabas data sits on encrypted EBS volumes (gp3, or io2 for heavy
   I/O). Natural Batch needs its own Natural installation and licence on this instance.
 - **Public ingress:** an internet-facing Application Load Balancer with AWS WAF in the
   hub VPC is the public HTTPS entry point for browser, mobile, and API clients, in
@@ -105,6 +105,27 @@ by remote callers.
 - **Authentication and impersonation:** validates the caller's token passed on by the
   Natural OpenAPI Server and runs each subprogram as the impersonated Natural user,
   with Natural Security applied.
+
+## Adabas Products and Features
+
+Both variants run a single Adabas database, so Adabas Cluster for Linux (ADC) is not
+needed. For high availability with ADC, use the Resilient HA or Advanced blueprint.
+
+| Product / feature                 | Development | Distributed | Role in this blueprint                              |
+|-----------------------------------|-------------|-------------|-----------------------------------------------------|
+| Adabas for Linux (ADA)            | Yes         | Yes         | Adabas database on the Development or Data instance |
+| Adabas Encryption for Linux (AEL) | Yes         | Yes         | Encrypts Adabas data at rest                        |
+| Adabas Cluster for Linux (ADC)    | No          | No          | Not used – single instance                          |
+| Adabas Role-based Security (RBAC) | Yes         | Yes         | Grants Adabas administration and access by role     |
+
+- **Adabas for Linux (ADA)** – the Adabas database server, with the Adabas Rest Server
+  and Adabas Manager beside it.
+- **Adabas Encryption for Linux (AEL)** – encrypts the Adabas database files, so the
+  data stays protected even if a volume, snapshot, or backup is copied. It works on
+  top of KMS-encrypted EBS, which encrypts the volumes underneath.
+- **Adabas Role-based Security (RBAC)** – restricts access by the roles assigned to a
+  user and the permissions assigned to each role, at a broad or granular level, so
+  each user gets only the privileges their tasks need.
 
 ## Cloud & Security Resources
 
@@ -166,8 +187,9 @@ See the `docs` folder:
 - `Adabas and Natural on AWS - Basic Distributed v3.0.0.gif` – App and Data EC2
   instances, public HTTPS through an internet-facing ALB + AWS WAF.
 
-Abbreviations: AEL – Adabas Encryption for Linux; NDV – Natural Development Server;
-NHA – Natural Availability Server.
+Abbreviations: ADA – Adabas for Linux; AEL – Adabas Encryption for Linux (shown as
+"Adabas + Encryption" in the diagrams); NDV – Natural Development Server; NHA – Natural
+Availability Server; RBAC – Role-Based Access Control (Adabas Role-based Security).
 
 ## Intended Use
 

@@ -17,6 +17,7 @@ Each blueprint gives you an annotated architecture diagram and layer-by-layer gu
 - [Use cases](#-use-cases)
 - [Blueprint catalog](#️-blueprint-catalog)
 - [Blueprint models](#-blueprint-models)
+- [Adabas products and features](#-adabas-products-and-features)
 - [Common architecture principles](#-common-architecture-principles)
 - [Cloud provider coverage](#️-cloud-provider-coverage)
 - [Who should use these blueprints](#-who-should-use-these-blueprints)
@@ -86,7 +87,7 @@ Production-grade, highly available deployment in three tiers of private subnets:
 
 - **Web tier.** Natural OpenAPI Server and Natural Availability Server instances in several zones (two on AWS and Azure, three on GCP), behind the provider's L7 load balancer with WAF. The Natural Availability Server keeps session state in a managed Redis/Valkey cache, so any instance can serve any user.
 - **App tier.** Natural Subprogram Server and Natural Web I/O Server instances, with Natural Security, in two zones behind an internal load balancer.
-- **Data tier.** A 3-node, shared-nothing Adabas cluster with one primary and two secondaries, one per zone. Each node has its own encrypted volumes, Adabas Encryption for Linux (AEL) and the Adabas REST Server. Natural Batch is installed on every Adabas node and active on one node at a time, and fails over with the cluster.
+- **Data tier.** A 3-node, shared-nothing Adabas cluster with one primary and two secondaries, one per zone. Each node runs Adabas for Linux (ADA) with Adabas Cluster for Linux (ADC) and Adabas Encryption for Linux (AEL), plus the Adabas REST Server, on its own encrypted volumes. Natural Batch is installed on every Adabas node and active on one node at a time, and fails over with the cluster.
 - **Management.** An Adabas Manager instance for administration, reached through Session Manager, Azure Bastion or IAP. It is not on the request path.
 
 ### Advanced
@@ -99,6 +100,21 @@ The Resilient HA architecture on managed Kubernetes (**Amazon EKS**, **Azure AKS
 - **Platform controls.** Private cluster API endpoint, network policies between tiers, topology spread across zones, workload identity for pod access to cloud services, and secrets mounted through the Secrets Store CSI driver.
 
 > The Advanced blueprints describe the target platform and workload layout using standard Kubernetes objects: Deployments, StatefulSets, Services and network policies. They do not depend on a Kubernetes operator.
+
+---
+
+## 🧩 Adabas products and features
+
+The same Adabas products are used on all three providers. In the diagrams, the Adabas box is labelled **Adabas + Encryption**.
+
+| Product / feature | Basic | Resilient HA | Advanced |
+|---|---|---|---|
+| **Adabas for Linux (ADA)** – the Adabas database server | ✓ | ✓ (every node) | ✓ (every pod) |
+| **Adabas Cluster for Linux (ADC)** – shared-nothing primary/secondary cluster with SYNC replication and automatic failover | – (single instance) | ✓ | ✓ |
+| **Adabas Encryption for Linux (AEL)** – encrypts Adabas data at rest, on top of the provider's disk encryption | ✓ | ✓ | ✓ |
+| **Adabas Role-based Security (RBAC)** – restricts access by the roles assigned to a user and the permissions of each role, so users get only the privileges their tasks need | ✓ | ✓ | ✓ |
+
+Each blueprint README has an *Adabas Products and Features* section with the details for that model.
 
 ---
 

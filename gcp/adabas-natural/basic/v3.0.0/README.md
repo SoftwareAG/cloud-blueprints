@@ -43,8 +43,10 @@ project – the diagram shows it with the other shared ingress components.
 - **Application layer (Natural):** the Natural runtime and applications, plus the
   **Natural Subprogram Server** that runs the subprograms behind each API call.
   Reachable by end users on the Natural/application ports.
-- **Data layer (Adabas):** the Adabas database and its files, held on dedicated
-  Hyperdisk Balanced (or Persistent Disk SSD) volumes encrypted with Cloud KMS keys.
+- **Data layer (Adabas):** Adabas for Linux (ADA) with Adabas Encryption for Linux
+  (AEL), the Adabas Rest Server, and Adabas Manager. The database files sit on
+  dedicated Hyperdisk Balanced (or Persistent Disk SSD) volumes encrypted with Cloud
+  KMS keys.
 
 The Basic blueprint supports three shapes:
 - **Development – Single Instance:** all layers, including the Natural OpenAPI Server
@@ -87,6 +89,26 @@ by remote callers.
   Natural OpenAPI Server and runs each subprogram as the impersonated Natural user,
   with Natural Security applied.
 
+## Adabas Products and Features
+Every shape runs a single Adabas database, so Adabas Cluster for Linux (ADC) is not
+needed. For high availability with ADC, use the Resilient HA or Advanced blueprint.
+
+| Product / feature                 | Basic shapes | Role in this blueprint                              |
+|-----------------------------------|--------------|-----------------------------------------------------|
+| Adabas for Linux (ADA)            | Yes          | Adabas database on the Development or Data VM       |
+| Adabas Encryption for Linux (AEL) | Yes          | Encrypts Adabas data at rest                        |
+| Adabas Cluster for Linux (ADC)    | No           | Not used – single instance                          |
+| Adabas Role-based Security (RBAC) | Yes          | Grants Adabas administration and access by role     |
+
+- **Adabas for Linux (ADA)** – the Adabas database server, with the Adabas Rest Server
+  and Adabas Manager beside it.
+- **Adabas Encryption for Linux (AEL)** – encrypts the Adabas database files, so the
+  data stays protected even if a disk, snapshot, or backup is copied. It works on top
+  of CMEK disk encryption, which encrypts the volumes underneath.
+- **Adabas Role-based Security (RBAC)** – restricts access by the roles assigned to a
+  user and the permissions assigned to each role, at a broad or granular level, so
+  each user gets only the privileges their tasks need.
+
 ## Cloud & Security Resources
 - **Compute Engine** – VMs hosting the API, application, and data layers.
 - **Hyperdisk Balanced / Persistent Disk** – persistent storage for Adabas data and
@@ -120,6 +142,9 @@ by remote callers.
 See the `docs` folder:
 - `Adabas and Natural on GCP - Basic Development v3.0.0.gif`
 - `Adabas and Natural on GCP - Basic Distributed v3.0.0.gif`
+
+Abbreviations: ADA – Adabas for Linux; AEL – Adabas Encryption for Linux (shown as
+"Adabas + Encryption" in the diagrams); NDV – Natural Development Server; RBAC – Role-Based Access Control (Adabas Role-based Security).
 
 ## Intended Use
 Development, prototyping, API enablement pilots, and small production workloads. For

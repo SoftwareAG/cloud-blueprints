@@ -66,7 +66,8 @@ checks in the host project.
     private GKE control-plane endpoint (`kubectl port-forward`).
 - **Data tier (`adanat` namespace):** a 3-replica **StatefulSet** forming the Adabas
   cluster, with one pod per zone (`adabas-0` primary, `adabas-1` and `adabas-2`
-  secondaries). Each pod runs Adabas with AEL and the Adabas REST Server, and has its
+  secondaries). Each pod runs Adabas for Linux (ADA) with Adabas Cluster for Linux
+  (ADC) and Adabas Encryption for Linux (AEL), plus the Adabas REST Server, and has its
   own zonal Hyperdisk Balanced persistent volume for ASSO/DATA/WORK, provisioned by the
   Compute Engine Persistent Disk CSI driver with a CMEK-enabled StorageClass. The
   primary handles reads and writes over **ADATCP/S** and synchronizes to the
@@ -138,6 +139,29 @@ and node pools must have capacity in all three zones (use a StorageClass with
 - Data encrypted at rest by Adabas Encryption for Linux (AEL) and Hyperdisk encryption
   with Cloud KMS customer-managed keys.
 
+### Adabas Products and Features
+
+| Product / feature                 | Where                        | Role in this blueprint                                |
+|-----------------------------------|------------------------------|-------------------------------------------------------|
+| Adabas for Linux (ADA)            | All three Adabas pods        | Adabas database in each StatefulSet pod               |
+| Adabas Cluster for Linux (ADC)    | All three Adabas pods        | Primary/secondary cluster with SYNC replication       |
+| Adabas Encryption for Linux (AEL) | All three Adabas pods        | Encrypts Adabas data at rest on every pod's volume    |
+| Adabas Role-based Security (RBAC) | Adabas cluster               | Grants Adabas administration and access by role       |
+
+- **Adabas for Linux (ADA)** – the Adabas database server, with the Adabas REST Server
+  in the same pod and Adabas Manager in its own pod.
+- **Adabas Cluster for Linux (ADC)** – joins the three Adabas pods into one
+  shared-nothing cluster: one primary for read/write, two secondaries that also serve
+  reads, SYNC replication between all three, and automatic failover to a secondary.
+- **Adabas Encryption for Linux (AEL)** – encrypts the Adabas database files on every
+  pod's persistent volume, so the data stays protected even if a volume, snapshot, or
+  backup is copied. It works on top of CMEK disk encryption, which encrypts the
+  volumes underneath.
+- **Adabas Role-based Security (RBAC)** – restricts access by the roles assigned to a
+  user and the permissions assigned to each role, at a broad or granular level, so
+  each user gets only the privileges their tasks need. Adabas RBAC is separate from Kubernetes RBAC, which controls who can
+  manage the cluster resources.
+
 ## Cloud & Security Resources
 - **Google Kubernetes Engine (GKE Standard, regional, private)** – managed control
   plane and node pools across three zones.
@@ -177,6 +201,9 @@ and node pools must have capacity in all three zones (use a StorageClass with
 ## Architecture Diagrams
 See the `docs` folder:
 - `Adabas and Natural on GCP - GKE-v3.0.0.gif`
+
+Abbreviations: ADA – Adabas for Linux; ADC – Adabas Cluster for Linux; AEL – Adabas
+Encryption for Linux (shown as "Adabas + Encryption" in the diagram); RBAC – Role-Based Access Control (Adabas Role-based Security).
 
 ## Intended Use
 Production, QA, and advanced development environments needing scalability,
