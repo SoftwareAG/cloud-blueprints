@@ -47,7 +47,8 @@ Engine VMs.
   Availability Server** (`natural-online`) VMs in all three zones. The Natural Availability Server VMs keep session
   state in Memorystore, so any VM can serve any user.
 - **App tier (app subnet):** an internal passthrough Network Load Balancer distributes
-  calls from the web tier to:
+  calls from the web tier (optionally with zonal affinity, see
+  [Option – zonal affinity](#option--zonal-affinity-on-the-internal-passthrough-nlb)) to:
   - **Natural Subprogram Server** VMs (`natural-natsubsrv`: Natural Subprogram Server,
     Natural Security, Natural) in zones `europe-west3-a` and `-b`, serving the API calls.
   - **Natural Web/IO** VMs (`natural-webio`: Natural Web/IO, Natural Security, Natural) in zones `-a`
@@ -101,6 +102,29 @@ Points to confirm with product development before production use:
 - **`/api` prefix:** the load balancer forwards the full path. Either the Natural
   OpenAPI Server serves its endpoints under `/api/`, or a URL rewrite in the URL map
   removes the prefix.
+
+### Option – zonal affinity on the internal passthrough NLB
+This option applies to the single internal passthrough Network Load Balancer of the
+reference architecture. It gives zone-local web-to-app calls without the per-zone
+stacks of the Zonal variant, which keeps its one internal passthrough NLB per zone.
+
+- **Setting:** zonal affinity is set on the load balancer's backend service
+  (`networkPassThroughLbTrafficPolicy.zonalAffinity`) with spillover
+  `ZONAL_AFFINITY_SPILL_CROSS_ZONE` and a spillover ratio between 0 and 1.
+  `ZONAL_AFFINITY_STAY_WITHIN_ZONE` never leaves the client's zone and is not used
+  here; the default `ZONAL_AFFINITY_DISABLED` has no affinity.
+- **Behaviour:** new connections from a web VM go to healthy app VMs in the web VM's
+  own zone. If that zone does not have enough healthy backends (set by the spillover
+  ratio; with 0.0, when it has none), new connections spill over to the other zone,
+  so cross-zone processing happens only as a fallback.
+- **New connections only:** affinity is applied when a connection is set up;
+  established connections stay on their backend. Long-lived connections from the
+  Natural OpenAPI Server or the Natural Availability Server move zone only after they
+  are re-established.
+- **Not compatible with:** backend subsetting and Packet Mirroring collector
+  destinations on the same load balancer.
+- **Capacity per zone:** with affinity, load follows the callers' zones. Size and
+  monitor each zone's app VMs separately.
 
 ## Key New Products
 
