@@ -41,7 +41,9 @@ Natural (application) components on those instances.
 ### App tier (app subnets, zones A and B)
 
 - **Internal Network Load Balancer** (cross-zone) – distributes calls from the web
-  tier to healthy App instances in either zone.
+  tier to healthy App instances in either zone. Optionally, Availability Zone
+  affinity keeps these calls in the caller's zone first (see
+  [Option – Availability Zone affinity](#option--availability-zone-affinity-on-the-internal-nlb)).
 - **App EC2 instances** – each runs Natural, Natural Security, and either the
   **Natural Subprogram Server** (`natural-natsubsrv`, behind the Natural OpenAPI
   Server) or the **Natural Web I/O Server** (`natural-webio`, behind the Natural
@@ -110,6 +112,32 @@ Points to confirm with product development before production use:
 - **`/api` prefix:** the ALB forwards the full path and cannot strip a prefix. The
   Natural OpenAPI Server must serve its endpoints under `/api/`, or a rewrite must
   happen in front of it.
+
+### Option – Availability Zone affinity on the internal NLB
+
+This option applies to the single internal NLB of the reference architecture. It gives
+zone-local web-to-app calls without the per-AZ stacks of the Zonal variant, which
+keeps its two internal NLBs (one per AZ).
+
+- **Setting:** set the NLB attribute `dns_record.client_routing_policy` (console:
+  *Client routing policy (DNS record)*) to `availability_zone_affinity` (100% zonal
+  affinity). `partial_availability_zone_affinity` (85%) is a softer alternative; the
+  default `any_availability_zone` has no affinity.
+- **Behaviour:** a web instance that resolves the NLB DNS name gets the NLB IP address
+  in its own zone, so calls go to the App instances of that zone first. If that zone
+  has no healthy NLB IP address (no healthy targets), DNS returns the IP addresses of
+  the other zone, so cross-zone processing happens only as a fallback.
+- **Cross-zone load balancing off:** AWS states that cross-zone load balancing should
+  be turned off with affinity; otherwise the NLB can still forward a zone-local call
+  to a target in the other zone.
+- **DNS-based:** affinity works only for clients that resolve through the Route 53
+  Resolver (the VPC default resolver). Fallback follows DNS health and TTL, not a
+  per-request retry, so the Natural OpenAPI Server and the Natural Availability Server
+  must not cache the NLB IP addresses longer than the DNS TTL (for example, through the
+  JVM DNS cache).
+- **Capacity per zone:** with affinity, load follows the callers' zones. Size and
+  monitor each zone's App instances separately (NLB metrics such as
+  `HealthyHostCount` and `ActiveFlowCount` per AZ).
 
 ## Key New Products
 
