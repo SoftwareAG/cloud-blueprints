@@ -16,12 +16,19 @@ Azure resources shown in the diagrams and install the Adabas (data) and Natural
 - **Natural Subprogram Server** – hosts and runs Natural subprograms on behalf of
   remote callers such as the Natural OpenAPI Server, separating API traffic from
   interactive Natural sessions.
+- **Private access only in both variants** – the Distributed variant no longer has an
+  Application Gateway (WAF_v2). Like the Development variant, clients reach the
+  Natural OpenAPI Server and the Natural Availability Server directly over HTTPS
+  through ExpressRoute / VPN; the servers terminate TLS themselves (certificate from
+  Key Vault via the Key Vault VM extension), and an Azure Private DNS zone with a DNS
+  Private Resolver inbound endpoint provides the names. An Application Gateway is
+  added only when the servers must be reachable from the internet.
 
 ## Reference Architectures
 
 The Basic blueprint has two variants. Both use the same hub-and-spoke network and the
-same shared services; they differ in how many VMs run the workload and how users reach
-it.
+same shared services, and neither has public ingress: users reach them privately
+through ExpressRoute / VPN. They differ in how many VMs run the workload.
 
 ### Development – Single VM
 
@@ -52,11 +59,21 @@ required.
   Rest Server, Adabas Manager, and Natural Batch.
   Adabas data sits on Premium SSD managed disks. Natural Batch needs its own Natural
   installation and licence on this VM.
-- **Public ingress:** Azure Application Gateway (WAF_v2) in the hub VNet is the public
-  HTTPS entry point for browser, mobile, and API clients, in front of the Natural
-  OpenAPI Server and the Natural Availability Server. API callers present OIDC bearer
-  tokens from Microsoft Entra ID, which the Natural Subprogram Server validates.
-- **Private traffic:** internal and admin traffic comes in through ExpressRoute / VPN.
+- **No public ingress:** there is no Application Gateway. Users and API clients on the
+  customer network call the Natural OpenAPI Server and the Natural Availability Server
+  over HTTPS on the Application VM's private IP, through ExpressRoute / VPN and the hub
+  (and Azure Firewall, where policy requires).
+- **TLS on the servers:** the Natural OpenAPI Server and the Natural Availability
+  Server terminate HTTPS themselves, on separate ports above 1024 (for example 9443
+  and 8443). One certificate from the enterprise CA, with both host names as SANs, is
+  kept in Key Vault; the Key Vault VM extension installs it on the VM and picks up
+  renewals automatically.
+- **Private DNS:** an Azure Private DNS zone maps the host names (for example
+  `api.<domain>` and `nha.<domain>`) to the Application VM's static private IP. An
+  Azure DNS Private Resolver inbound endpoint in the hub lets the on-premises DNS
+  servers forward that zone, so clients on the customer network resolve the names.
+- **Authentication:** API callers present OIDC bearer tokens from Microsoft Entra ID,
+  which the Natural Subprogram Server validates.
 - **Inside the Application VM:** the Natural OpenAPI Server calls the Natural
   Subprogram Server, and the Natural Availability Server calls the Natural Web I/O
   Server (Natural internal calls).
@@ -69,6 +86,9 @@ required.
   session state in memory, so no
   external session store is needed. Each VM sits in its own subnet with a layer-scoped
   NSG.
+- **If internet access is needed:** publish the two servers through Azure Application
+  Gateway (WAF_v2) in the hub VNet (often a shared one), with a path-based rule
+  `/api/*` → Natural OpenAPI Server and `/*` → Natural Availability Server.
 
 ## Key New Products
 
@@ -128,9 +148,6 @@ needed. For high availability with ADC, use the Resilient HA or Advanced bluepri
 
 ### Hub VNet – connectivity & security
 
-- **Azure Application Gateway (WAF_v2)** – Distributed only. One resource with the Web
-  Application Firewall policy attached; the public HTTPS entry point in front of the
-  Natural OpenAPI Server and the Natural Availability Server.
 - **Azure Firewall** – controls and logs traffic between the hub, the spoke, and the
   internet.
 - **Virtual Network Gateway** – terminates ExpressRoute / VPN from the customer
@@ -138,9 +155,10 @@ needed. For high availability with ADC, use the Resilient HA or Advanced bluepri
 - **Azure Bastion** – administrative access without public IPs on the VMs. Bastion sits
   in the hub and reaches the spoke over peering, so use the Basic SKU or higher; the
   Developer SKU does not support peered VNets.
-- **DNS zones** – `privatelink.*` private DNS zones, linked to both VNets, for the
-  private endpoints. The Distributed variant also needs a public DNS zone for the
-  Application Gateway hostname.
+- **Private DNS zones + DNS Private Resolver** – `privatelink.*` private DNS zones,
+  linked to both VNets, for the private endpoints; the Distributed variant adds a
+  private zone for the Natural host names. The resolver's inbound endpoint lets the
+  customer network resolve these zones.
 - **Private Endpoints** – private access to Storage and Key Vault from the VNets.
 - **VNet peering with gateway transit** – traffic from ExpressRoute / VPN reaches the
   spoke through the hub's Virtual Network Gateway.
@@ -150,10 +168,9 @@ needed. For high availability with ADC, use the Resilient HA or Advanced bluepri
 - **Azure Virtual Machines** – one VM (Development) or an Application VM and a Data VM
   (Distributed), in one availability zone.
 - **Network Security Groups (NSG)** – layer-scoped firewalls. Restrict SSH/RDP to
-  trusted ranges, allow HTTPS to the Natural OpenAPI Server and the Natural Availability
-  Server only from the
-  Application Gateway or approved clients, and allow the Adabas ports only from the
-  Natural layer.
+  trusted ranges, allow the HTTPS ports of the Natural OpenAPI Server and the Natural
+  Availability Server only from approved customer network ranges, and allow the Adabas
+  ports only from the Natural layer.
 
 ### Shared services
 
@@ -188,7 +205,7 @@ See the `docs` folder:
 - `Adabas and Natural on Azure - Basic Development v3.0.0.gif` – single VM, private
   access only.
 - `Adabas and Natural on Azure - Basic Distributed v3.0.0.gif` – Application VM and
-  Data VM, public HTTPS through Application Gateway (WAF_v2).
+  Data VM, private access only.
 
 Abbreviations: ADA – Adabas for Linux; AEL – Adabas Encryption for Linux (shown as
 "Adabas + Encryption" in the diagrams); NDV – Natural Development Server; NHA – Natural
@@ -199,7 +216,7 @@ Availability Server; RBAC – Role-Based Access Control (Adabas Role-based Secur
 | Variant      | Typical use                                        | Public ingress | HA |
 |--------------|----------------------------------------------------|----------------|----|
 | Development  | Developer workspaces, prototyping, API pilots      | No             | No |
-| Distributed  | INT, UAT, QA; production where HA is not required  | Yes (WAF_v2)   | No |
+| Distributed  | INT, UAT, QA; production where HA is not required  | No             | No |
 
 For high availability and fault tolerance, use the Resilient HA blueprint; for
 scaling on Kubernetes, use the Advanced blueprint.

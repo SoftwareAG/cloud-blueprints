@@ -13,33 +13,42 @@ provision the Google Cloud resources shown in the diagrams and install the Adaba
 - **Natural Subprogram Server** – hosts and runs Natural subprograms on behalf of
   remote callers such as the Natural OpenAPI Server, separating API traffic from
   interactive Natural sessions.
+- **No load balancer** – the Development and Distributed shapes no longer have an
+  internal Application Load Balancer with Cloud Armor. Clients reach the Natural
+  OpenAPI Server (and, in the Distributed shape, the Natural Availability Server)
+  directly over HTTPS through Cloud Interconnect / HA VPN; the servers terminate TLS
+  themselves, and a Cloud DNS private zone with an inbound server policy provides the
+  names. A load balancer is added only when the servers must be reachable from the
+  internet.
 
 ## Network Layout
 - **Customer access:** all client traffic (HTTPS, and SSH / SSL/TLS for developers in
   the Development shape) arrives from the customer network over Cloud Interconnect or
   HA VPN, terminated on a Cloud Router in the host project. Nothing is exposed to the
-  internet: the load balancer is internal and the VMs have no external IP addresses.
-- **Host project (Shared VPC):** the regional internal Application Load Balancer with
-  a Cloud Armor security policy, Cloud NGFW firewall policies, Cloud Router with HA VPN
-  / Interconnect attachments, Cloud DNS private zones, Private Service Connect
-  endpoints for Google APIs, and Cloud NAT for outbound OS and package updates. The
-  host project also holds the **proxy-only subnet** that the internal Application Load
-  Balancer needs in the region.
+  internet, the VMs have no external IP addresses, and there is no load balancer:
+  clients connect directly to the servers on the VM's internal IP.
+- **Host project (Shared VPC):** Cloud NGFW firewall policies, Cloud Router with HA VPN
+  / Interconnect attachments, Cloud DNS private zones (with a DNS server policy for
+  inbound forwarding, so the customer network resolves the internal names), Private
+  Service Connect endpoints for Google APIs, and Cloud NAT for outbound OS and package
+  updates.
 - **Service project:** the Compute Engine VMs, placed in Shared VPC subnets – one
   subnet for the Development VM, or separate app and data subnets in the Distributed
   shape – with layer-scoped firewall rules (network tags or secure tags).
-
-The internal Application Load Balancer's forwarding rule uses an IP address from a
-Shared VPC subnet; its backend service and instance group stay in the service project
-and are referenced across projects (cross-project service referencing, Compute Load
-Balancer Services User role). The load balancer can equally be created in the service
-project – the diagram shows it with the other shared ingress components.
+- **TLS on the servers:** the Natural OpenAPI Server (and, in the Distributed shape,
+  the Natural Availability Server) terminates HTTPS itself on its own port above 1024
+  (for example 9443 and 8443), with a certificate from the enterprise CA kept in Secret
+  Manager and installed on the VM; renew it through the customer's certificate
+  process.
+- **If internet access is needed:** publish the servers through a load balancer with
+  Cloud Armor (often a shared one), with a path-based rule `/api/*` → Natural OpenAPI
+  Server and `/*` → Natural Availability Server.
 
 ## Architecture Layers
 - **API layer (Natural OpenAPI Server):** publishes selected Natural subprograms as
   OpenAPI-described REST services over **HTTPS**. Callers present OIDC bearer tokens,
-  which the Natural Subprogram Server validates. Client traffic
-  reaches it through the internal Application Load Balancer and Cloud Armor.
+  which the Natural Subprogram Server validates. Clients reach
+  it directly on the VM over private connectivity.
 - **Application layer (Natural):** the Natural runtime and applications, plus the
   **Natural Subprogram Server** that runs the subprograms behind each API call.
   Reachable by end users on the Natural/application ports.
@@ -56,7 +65,12 @@ The Basic blueprint supports three shapes:
   `adabas`), each in its own
   Shared VPC subnet, so each layer can be sized, secured, and maintained
   independently. The Natural OpenAPI Server and the Natural Subprogram Server run
-  alongside Natural on the application VM.
+  alongside Natural on the application VM, next to the Natural Availability Server
+  (NHA) with the Natural Web I/O Server behind it. Natural Batch runs on the data VM.
+  Users and API clients call the Natural OpenAPI Server and the Natural Availability
+  Server over HTTPS on the application VM's static internal IP; a Cloud DNS private
+  zone maps the host names (for example `api.<domain>` and `nha.<domain>`) to it, and
+  one certificate carries both names as SANs.
 - **Production – Single Instance:** a single hardened VM for small production
   footprints, with the API endpoint published only over HTTPS.
 
@@ -117,11 +131,9 @@ needed. For high availability with ADC, use the Resilient HA or Advanced bluepri
   Natural files; encrypted at rest with **Cloud KMS** customer-managed keys (CMEK).
 - **Shared VPC** – private network boundary; the host project owns the network and
   shares its subnets with the service project that runs the workload.
-- **Internal Application Load Balancer + Cloud Armor** – HTTPS entry point and
-  regional security policy in front of the Natural OpenAPI Server.
-- **Cloud NGFW & Firewall Rules** – layer-scoped firewalls. Allow HTTPS to the Natural
-  OpenAPI Server only from the load balancer's proxy-only subnet and health-check
-  ranges, and the Adabas ports only from the Natural layer. SSH and NDV (SSL/TLS)
+- **Cloud NGFW & Firewall Rules** – layer-scoped firewalls. Allow the HTTPS ports of
+  the Natural OpenAPI Server and the Natural Availability Server only from approved
+  customer network ranges, and the Adabas ports only from the Natural layer. SSH and NDV (SSL/TLS)
   ports are opened only to developer ranges in the customer network, and only in the
   Development shape; administrators use IAP instead of direct SSH.
 - **Identity-Aware Proxy (IAP) TCP forwarding** – administrative SSH access to the VMs
@@ -132,7 +144,7 @@ needed. For high availability with ADC, use the Resilient HA or Advanced bluepri
 - **Cloud Identity (OIDC)** – identity provider for API authentication; **Managed
   Service for Microsoft Active Directory** for LDAP/S where Natural Security uses it.
 - **Secret Manager & Certificate Manager** – TLS certificates and secrets used by the
-  Natural OpenAPI Server and the load balancer.
+  Natural OpenAPI Server and the Natural Availability Server.
 - **Service Accounts (IAM)** – least-privilege access from VMs to Google Cloud
   services (e.g. Cloud Storage for backups, Secret Manager for certificates).
 - **Cloud Interconnect / HA VPN + Cloud Router** – private connectivity from the

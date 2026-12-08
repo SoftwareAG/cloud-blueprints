@@ -17,12 +17,19 @@ Customers provision the AWS resources shown in the diagrams and install the Adab
 - **Natural Subprogram Server** – hosts and runs Natural subprograms on behalf of
   remote callers such as the Natural OpenAPI Server, separating API traffic from
   interactive Natural sessions.
+- **Private access only in both variants** – the Distributed variant no longer has an
+  internet-facing ALB + AWS WAF. Like the Development variant, clients reach the
+  Natural OpenAPI Server and the Natural Availability Server directly over HTTPS
+  through Direct Connect / Site-to-Site VPN; the servers terminate TLS themselves, and
+  a Route 53 private hosted zone with a Resolver inbound endpoint provides the names.
+  A load balancer is added only when the servers must be reachable from the internet.
 
 ## Reference Architectures
 
 The Basic blueprint has two variants. Both use the same hub-and-spoke network and the
-same shared services; they differ in how many instances run the workload and how
-users reach it.
+same shared services, and neither has public ingress: users reach them privately
+through AWS Direct Connect / Site-to-Site VPN. They differ in how many instances run
+the workload.
 
 ### Development – Single EC2 Instance
 
@@ -53,14 +60,21 @@ HA is not required.
 - **Data EC2 instance (`adabas`):** Adabas for Linux (ADA) with Adabas Encryption for Linux
   (AEL), Adabas Rest Server, Adabas Manager, and Natural Batch. Adabas data sits on encrypted EBS volumes (gp3, or io2 for heavy
   I/O). Natural Batch needs its own Natural installation and licence on this instance.
-- **Public ingress:** an internet-facing Application Load Balancer with AWS WAF in the
-  hub VPC is the public HTTPS entry point for browser, mobile, and API clients, in
-  front of the Natural OpenAPI Server and the Natural Availability Server (IP targets
-  across the Transit Gateway).
-  API callers present OIDC bearer tokens from IAM Identity Center or another OIDC
-  provider, which the Natural Subprogram Server validates.
-- **Private traffic:** internal and admin traffic comes in through Direct Connect /
-  Site-to-Site VPN.
+- **No public ingress:** there is no load balancer. Users and API clients on the
+  customer network call the Natural OpenAPI Server and the Natural Availability Server
+  over HTTPS on the App instance's private IP, through Direct Connect / Site-to-Site
+  VPN and the Transit Gateway (and AWS Network Firewall, where policy requires).
+- **TLS on the servers:** the Natural OpenAPI Server and the Natural Availability
+  Server terminate HTTPS themselves, on separate ports above 1024 (for example 9443
+  and 8443). One certificate from the enterprise CA, with both host names as SANs, is
+  kept in Secrets Manager and installed on the instance; renew it through the
+  customer's certificate process (for example an SSM document).
+- **Private DNS:** a Route 53 private hosted zone maps the host names (for example
+  `api.<domain>` and `nha.<domain>`) to the App instance's fixed private IP. A Route 53
+  Resolver inbound endpoint lets the on-premises DNS servers forward that zone, so
+  clients on the customer network resolve the names.
+- **Authentication:** API callers present OIDC bearer tokens from IAM Identity Center
+  or another OIDC provider, which the Natural Subprogram Server validates.
 - **Inside the App EC2 instance:** the Natural OpenAPI Server calls the Natural
   Subprogram Server, and the Natural Availability Server calls the Natural Web I/O
   Server (Natural internal calls).
@@ -72,6 +86,11 @@ HA is not required.
   session state in memory, so no
   external session store is needed. Each instance sits in its own private subnet with
   a layer-scoped security group.
+- **If internet access is needed:** publish the two servers through an internet-facing
+  Application Load Balancer with AWS WAF in the hub VPC (often a shared one), with a
+  path-based rule `/api/*` → Natural OpenAPI Server and `/*` → Natural Availability
+  Server. As an internal-only alternative, an internal ALB with ACM certificates gives
+  one HTTPS endpoint on port 443 and removes certificate renewal on the instance.
 
 ## Key New Products
 
@@ -131,17 +150,14 @@ needed. For high availability with ADC, use the Resilient HA or Advanced bluepri
 
 ### Network hub – VPC & regional services
 
-- **Application Load Balancer + AWS WAF (internet-facing)** – Distributed only; the
-  public HTTPS entry point in front of the Natural OpenAPI Server and the Natural
-  Availability Server.
 - **AWS Network Firewall** – inspects and controls traffic between the hub, the
   workload VPC, and the internet.
 - **AWS Transit Gateway + Site-to-Site VPN** – connects the customer network (with
   Direct Connect) and the hub and workload VPCs.
 - **AWS Systems Manager Session Manager** – administrative access to the instances
   without bastion hosts or public IPs.
-- **Amazon Route 53** – private hosted zones for internal names and VPC endpoints; the
-  Distributed variant also needs a public hosted zone for the ALB hostname.
+- **Amazon Route 53** – private hosted zones for internal names and VPC endpoints, and
+  a Resolver inbound endpoint so the customer network can resolve them.
 - **VPC endpoints** – interface endpoints for Secrets Manager, KMS, SSM, and CloudWatch,
   and a gateway endpoint for S3, so traffic to AWS services stays private.
 
@@ -149,9 +165,10 @@ needed. For high availability with ADC, use the Resilient HA or Advanced bluepri
 
 - **Amazon EC2** – one instance (Development) or an App and a Data instance
   (Distributed), in one Availability Zone, in private subnets.
-- **Security groups** – layer-scoped firewalls. Allow HTTPS to the Natural OpenAPI
-  Server and the Natural Availability Server only from the ALB or approved clients, the Adabas ports only from the
-  Natural layer, and no inbound SSH from the internet (SSM is used instead).
+- **Security groups** – layer-scoped firewalls. Allow the HTTPS ports of the Natural
+  OpenAPI Server and the Natural Availability Server only from approved customer
+  network ranges, the Adabas ports only from the Natural layer, and no inbound SSH
+  (SSM is used instead).
 
 ### Shared services
 
@@ -185,7 +202,7 @@ See the `docs` folder:
 - `Adabas and Natural on AWS - Basic Development v3.0.0.gif` – single EC2 instance,
   private access only.
 - `Adabas and Natural on AWS - Basic Distributed v3.0.0.gif` – App and Data EC2
-  instances, public HTTPS through an internet-facing ALB + AWS WAF.
+  instances, private access only.
 
 Abbreviations: ADA – Adabas for Linux; AEL – Adabas Encryption for Linux (shown as
 "Adabas + Encryption" in the diagrams); NDV – Natural Development Server; NHA – Natural
@@ -196,7 +213,7 @@ Availability Server; RBAC – Role-Based Access Control (Adabas Role-based Secur
 | Variant      | Typical use                                        | Public ingress   | HA |
 |--------------|----------------------------------------------------|------------------|----|
 | Development  | Developer workspaces, prototyping, API pilots      | No               | No |
-| Distributed  | INT, UAT, QA; production where HA is not required  | Yes (ALB + WAF)  | No |
+| Distributed  | INT, UAT, QA; production where HA is not required  | No               | No |
 
 For high availability and fault tolerance, use the Resilient HA blueprint; for
 scaling on Kubernetes, use the Advanced blueprint.
