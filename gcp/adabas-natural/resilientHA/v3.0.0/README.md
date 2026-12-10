@@ -49,7 +49,7 @@ Engine VMs.
 - **App tier (app subnet):** an internal passthrough Network Load Balancer distributes
   calls from the web tier (optionally with zonal affinity, see
   [Option – zonal affinity](#option--zonal-affinity-on-the-internal-passthrough-nlb)) to:
-  - **Natural Subprogram Server** VMs (`natural-natsubsrv`: Natural Subprogram Server,
+  - **Natural Subprogram Server** VMs (`natural-subsrv`: Natural Subprogram Server,
     Natural Security, Natural) in zones `europe-west3-a` and `-b`, serving the API calls.
   - **Natural Web/IO** VMs (`natural-webio`: Natural Web/IO, Natural Security, Natural) in zones `-a`
     and `-b`, serving the online applications.
@@ -77,7 +77,7 @@ Subprogram Server and Natural Availability Server → Natural Web/IO.
   in zone `-a`; web-to-app calls never cross zones. Zone `-c` keeps Adabas Manager
   and the third Adabas node only.
 - **Zonal managed instance groups per component:** each component is its own zonal
-  MIG in each zone – `natural-api`, `natural-online`, `natural-natsubsrv`, and
+  MIG in each zone – `natural-api`, `natural-online`, `natural-subsrv`, and
   `natural-webio` – so the API path and the online path can be scaled out (1–n
   instances, autoscaling) without scaling the others.
 - **Internal passthrough Network Load Balancer per zone:** one internal passthrough
@@ -228,7 +228,7 @@ See the `docs` folder:
   zone, and path-based URL map rules.
 
 Resource names used in the diagrams: `natural-api` – Natural OpenAPI Server;
-`natural-online` – Natural Availability Server; `natural-natsubsrv` – Natural
+`natural-online` – Natural Availability Server; `natural-subsrv` – Natural
 Subprogram Server; `natural-webio` – Natural Web/IO; `adabas-1` to `adabas-3` –
 Adabas cluster nodes; `adabas-manager` – Adabas Manager.
 

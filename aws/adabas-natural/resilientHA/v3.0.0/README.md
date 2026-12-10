@@ -9,45 +9,85 @@ a whole Availability Zone. It is intended for production workloads. Customers
 provision the AWS resources shown in the diagram and install the Adabas (data) and
 Natural (application) components on those instances.
 
+The web and app tiers are built as **one stack per Availability Zone** (zonal design):
+a request stays in one zone from the web tier to the app tier, and each Natural
+component scales on its own.
+
 ## What's New in v3.0.0
 
 - **Natural OpenAPI Server** – exposes Natural subprograms as REST endpoints described
   by OpenAPI. In this blueprint it runs active-active in two Availability Zones behind
   the Application Load Balancer.
 - **Natural Subprogram Server** – hosts and runs Natural subprograms on behalf of
-  remote callers. It runs on an App instance in each of two zones behind an internal
-  Network Load Balancer, so API calls survive the loss of an instance or a zone.
+  remote callers. It runs in each of two zones behind that zone's internal Network
+  Load Balancer, so API calls survive the loss of an instance or a zone.
 
 ## Reference Architecture
 
-### Web tier (web subnets, zones A and B)
+### Ingress
 
-- **Natural OpenAPI Server** (`natural-api`) – one Web EC2 instance per zone,
+- An internet-facing **Application Load Balancer with AWS WAF** (Multi-AZ) in the hub
+  VPC is the public HTTPS entry point for browser, mobile, and API clients.
+- **One HTTPS listener with path-based rules:** `/api/*` goes to the `natural-api`
+  target group and the default rule (`/*`) to the `natural-online` target group. Each
+  target group contains the instances of both AZs and has its own health check.
+- API callers present OIDC bearer tokens from IAM Identity Center or another OIDC
+  provider, which the Natural Subprogram Server validates.
+- Internal and admin traffic from the customer network comes in privately over
+  Direct Connect / Site-to-Site VPN.
+
+### Two separate paths
+
+The diagram shows two traffic paths in different colours, so it is clear that they do
+not mix:
+
+| Path        | Colour | ALB rule | Web tier         | Internal NLB (per AZ) | App tier         |
+|-------------|--------|----------|------------------|-----------------------|------------------|
+| API path    | Blue   | `/api/*` | `natural-api`    | TG `natural-subsrv`   | `natural-subsrv` |
+| Online path | Orange | `/*`     | `natural-online` | TG `natural-webio`    | `natural-webio`  |
+
+The internal NLB of an AZ is shared by both paths, but each path has its own listener
+and target group, so the Natural OpenAPI Server only reaches the Natural Subprogram
+Server and the Natural Availability Server only reaches the Natural Web I/O Server.
+
+### Web tier (web subnets, AZ A and AZ B)
+
+- **Natural OpenAPI Server** (`natural-api`) – Auto Scaling group per AZ,
   active-active.
-- **Natural Availability Server (NHA)** (`natural-online`) – one Web EC2 instance per
-  zone. The Natural
-  Availability Server keeps Natural session affinity in **Amazon ElastiCache**
-  (Valkey / Redis OSS, Multi-AZ), so a session keeps working when it lands on the
-  other Natural Availability Server instance.
-- **Ingress:** an internet-facing Application Load Balancer with AWS WAF (Multi-AZ) in
-  the hub VPC is the public HTTPS entry point for browser, mobile, and API clients, in
-  front of both services. One HTTPS listener with path-based rules sends `/api/*` to
-  the `natural-api` target group and everything else (`/*`, default rule) to the
-  `natural-online` target group; each target group has its own health check. API
-  callers present OIDC bearer tokens from IAM Identity
-  Center or another OIDC provider, which the Natural Subprogram Server validates. Internal and admin traffic from the customer
-  network comes in privately over Direct Connect / Site-to-Site VPN.
+- **Natural Availability Server (NHA)** (`natural-online`) – Auto Scaling group per
+  AZ. The Natural Availability Server keeps Natural session affinity in **Amazon
+  ElastiCache** (Valkey / Redis OSS, Multi-AZ), so a session keeps working when it
+  lands on another Natural Availability Server instance, also in the other AZ.
 
-### App tier (app subnets, zones A and B)
+### App tier (app subnets, AZ A and AZ B)
 
-- **Internal Network Load Balancer** (cross-zone) – distributes calls from the web
-  tier to healthy App instances in either zone. Optionally, Availability Zone
-  affinity keeps these calls in the caller's zone first (see
-  [Option – Availability Zone affinity](#option--availability-zone-affinity-on-the-internal-nlb)).
-- **App EC2 instances** – each runs Natural, Natural Security, and either the
-  **Natural Subprogram Server** (`natural-natsubsrv`, behind the Natural OpenAPI
-  Server) or the **Natural Web I/O Server** (`natural-webio`, behind the Natural
-  Availability Server).
+- **Internal Network Load Balancer per AZ** – only that AZ's app Auto Scaling groups
+  are in its target groups, and cross-zone load balancing is turned off, so web-to-app
+  calls never cross AZs.
+- **App Auto Scaling groups** – each runs Natural, Natural Security, and either the
+  **Natural Subprogram Server** (`natural-subsrv`, behind the Natural OpenAPI Server)
+  or the **Natural Web I/O Server** (`natural-webio`, behind the Natural Availability
+  Server).
+
+### Scaling and AZ failover
+
+- **Auto Scaling groups per component:** `natural-api`, `natural-online`,
+  `natural-subsrv`, and `natural-webio` are each their own Auto Scaling group in each
+  AZ, so the API path and the online path can be scaled out (1–n instances) without
+  scaling the others.
+- **AZ failover:** the ALB health checks take unhealthy instances, or all instances of
+  a failed AZ, out of the target group; traffic then goes to the other AZ
+  automatically. Zone affinity starts at the web tier.
+
+Points to confirm with product development before production use:
+
+- **Deep health endpoint:** the ALB health checks only see the web tier. For a failed
+  app tier in one AZ to take that AZ out of the target group, the health endpoint of
+  the Natural OpenAPI Server and the Natural Availability Server must also check its
+  partner in the same AZ (Natural Subprogram Server or Natural Web I/O Server).
+- **`/api` prefix:** the ALB forwards the full path and cannot strip a prefix. The
+  Natural OpenAPI Server must serve its endpoints under `/api/`, or a rewrite must
+  happen in front of it.
 
 ### Data tier (data subnets, zones A, B and C)
 
@@ -75,70 +115,6 @@ Natural (application) components on those instances.
 - Adabas Manager is a single instance; it is not on the request path, so a zone C
   outage does not stop the application.
 
-### Zonal variant – zone affinity and independent scaling
-
-The Zonal diagram (`Resilient HA Zonal v3.0.0`) keeps the same data tier,
-management, and shared services, but changes the web and app tiers so that a request
-stays in one Availability Zone and each component scales on its own. It addresses the
-latency concern for the closely coupled pairs Natural OpenAPI Server → Natural
-Subprogram Server and Natural Availability Server → Natural Web I/O Server.
-
-- **One stack per AZ:** AZ A and AZ B each have their own web and app tiers. A request
-  that reaches a web instance in AZ A is handled by the app tier in AZ A; web-to-app
-  calls never cross AZs.
-- **Auto Scaling groups per component:** each component is its own Auto Scaling group
-  in each AZ – `natural-api`, `natural-online`, `natural-natsubsrv`, and
-  `natural-webio` – so the API path and the online path can be scaled out (1–n
-  instances) without scaling the others.
-- **Internal NLB per AZ:** one internal Network Load Balancer per AZ, with only that
-  AZ's app Auto Scaling groups in its target groups and cross-zone load balancing
-  turned off, replaces the cross-zone internal NLB.
-- **ALB rules:** one HTTPS listener with path-based rules – `/api/*` goes to the
-  `natural-api` target group and the default rule (`/*`) to the `natural-online`
-  target group. Each target group contains the instances of both AZs and has its own
-  health check.
-- **AZ failover:** the ALB health checks take unhealthy instances, or all instances of
-  a failed AZ, out of the target group; traffic then goes to the other AZ
-  automatically. Zone affinity starts at the web tier.
-- **Natural session affinity:** Amazon ElastiCache (Multi-AZ) still holds the Natural
-  Availability Server sessions, so a session survives a move to the other AZ.
-
-Points to confirm with product development before production use:
-
-- **Deep health endpoint:** the health checks only see the web tier. For a failed app
-  tier in one AZ to take that AZ out of the target group, the health endpoint of the
-  Natural OpenAPI Server and the Natural Availability Server must also check its
-  partner in the same AZ (Natural Subprogram Server or Natural Web I/O Server).
-- **`/api` prefix:** the ALB forwards the full path and cannot strip a prefix. The
-  Natural OpenAPI Server must serve its endpoints under `/api/`, or a rewrite must
-  happen in front of it.
-
-### Option – Availability Zone affinity on the internal NLB
-
-This option applies to the single internal NLB of the reference architecture. It gives
-zone-local web-to-app calls without the per-AZ stacks of the Zonal variant, which
-keeps its two internal NLBs (one per AZ).
-
-- **Setting:** set the NLB attribute `dns_record.client_routing_policy` (console:
-  *Client routing policy (DNS record)*) to `availability_zone_affinity` (100% zonal
-  affinity). `partial_availability_zone_affinity` (85%) is a softer alternative; the
-  default `any_availability_zone` has no affinity.
-- **Behaviour:** a web instance that resolves the NLB DNS name gets the NLB IP address
-  in its own zone, so calls go to the App instances of that zone first. If that zone
-  has no healthy NLB IP address (no healthy targets), DNS returns the IP addresses of
-  the other zone, so cross-zone processing happens only as a fallback.
-- **Cross-zone load balancing off:** AWS states that cross-zone load balancing should
-  be turned off with affinity; otherwise the NLB can still forward a zone-local call
-  to a target in the other zone.
-- **DNS-based:** affinity works only for clients that resolve through the Route 53
-  Resolver (the VPC default resolver). Fallback follows DNS health and TTL, not a
-  per-request retry, so the Natural OpenAPI Server and the Natural Availability Server
-  must not cache the NLB IP addresses longer than the DNS TTL (for example, through the
-  JVM DNS cache).
-- **Capacity per zone:** with affinity, load follows the callers' zones. Size and
-  monitor each zone's App instances separately (NLB metrics such as
-  `HealthyHostCount` and `ActiveFlowCount` per AZ).
-
 ## Key New Products
 
 ### Natural OpenAPI Server
@@ -163,11 +139,11 @@ changes to the Natural code.
 The Natural Subprogram Server is the runtime that runs Natural subprograms requested
 by remote callers.
 
-- **Redundant execution:** an instance runs on an App instance in each zone, so the
-  API layer always has a healthy target.
+- **Redundant execution:** an Auto Scaling group runs in each zone, so the API layer
+  always has a healthy target.
 - **Isolation from online users:** API-driven calls run in their own server
   processes, separate from interactive Natural sessions.
-- **Elastic capacity:** add App instances or server processes to scale API throughput
+- **Elastic capacity:** add instances or server processes to scale API throughput
   without changing the application.
 - **Authentication and impersonation:** validates the caller's token passed on by the
   Natural OpenAPI Server and runs each subprogram as the impersonated Natural user.
@@ -225,10 +201,11 @@ both channels.
 - **Amazon EC2 (multi-AZ)** – Web, App, and Data instances across zones, plus the
   Adabas Manager instance in zone C.
 - **Subnets** – private web, app, data, and mgmt subnets in each zone.
-- **Internal Network Load Balancer (cross-zone)** – web tier to app tier. The Zonal
-  variant uses one internal NLB per AZ, with cross-zone load balancing off, instead.
-- **EC2 Auto Scaling (Zonal variant)** – one Auto Scaling group per component per AZ
-  for the web and app tiers.
+- **Internal Network Load Balancer per AZ** – web tier to app tier inside one AZ,
+  cross-zone load balancing off, one listener and target group each for
+  `natural-subsrv` and `natural-webio`.
+- **EC2 Auto Scaling** – one Auto Scaling group per component per AZ for the web and
+  app tiers.
 - **Security groups** – one per tier. HTTPS to the web tier only from the ALB, app tier
   only from the web tier, Adabas ports only from the app tier and Adabas Manager,
   Adabas cluster replication ports only between the three Data instances, and no
@@ -266,17 +243,17 @@ region and fail over the whole stack there, together with cross-region AWS Backu
 copies. Plan the recovery region's network, Route 53 records, and load balancer
 alongside it, and agree recovery time and recovery point objectives with the business.
 
-## Architecture Diagrams
+## Architecture Diagram
 
 See the `docs` folder:
 
-- `Adabas and Natural on AWS - Resilient HA v3.0.0.gif` – the reference architecture.
-- `Adabas and Natural on AWS - Resilient HA Zonal v3.0.0.gif` – the Zonal variant: one
-  web/app stack per AZ, Auto Scaling groups per component, an internal NLB per AZ, and
-  path-based ALB rules.
+- `Adabas and Natural on AWS - Resilient HA Zonal v3.0.0.gif` – the reference
+  architecture: one web/app stack per AZ, Auto Scaling groups per component, an
+  internal NLB per AZ, and path-based ALB rules. The API path (blue) and the online
+  path (orange) are drawn in separate colours.
 
-Resource names used in the diagrams: `natural-api` – Natural OpenAPI Server;
-`natural-online` – Natural Availability Server; `natural-natsubsrv` – Natural
+Resource names used in the diagram: `natural-api` – Natural OpenAPI Server;
+`natural-online` – Natural Availability Server; `natural-subsrv` – Natural
 Subprogram Server; `natural-webio` – Natural Web I/O Server; `adabas-1` to
 `adabas-3` – Adabas cluster nodes; `adabas-manager` – Adabas Manager.
 

@@ -39,7 +39,7 @@ the Adabas (data) and Natural (application) components on those virtual machines
 - **Internal Load Balancer** (Standard SKU, zone-redundant) – distributes calls from
   the web tier to healthy App VMs in either zone.
 - **App VMs** – each runs Natural, Natural Security, and either the **Natural
-  Subprogram Server** (`natural-natsubsrv`, behind the Natural OpenAPI Server) or the
+  Subprogram Server** (`natural-subsrv`, behind the Natural OpenAPI Server) or the
   **Natural Web I/O Server** (`natural-webio`, behind the Natural Availability Server).
 
 ### Data tier (Data subnet, zones 1, 2 and 3)
@@ -82,7 +82,7 @@ Server and Natural Availability Server → Natural Web I/O Server.
   request that reaches a web server in zone 1 is handled by the app tier in zone 1;
   web-to-app calls never cross zones.
 - **VM Scale Sets per component:** each component is its own VM Scale Set in each
-  zone – `natural-api`, `natural-online`, `natural-natsubsrv`, and `natural-webio` –
+  zone – `natural-api`, `natural-online`, `natural-subsrv`, and `natural-webio` –
   so the API path and the online path can be scaled out (1–n instances) without
   scaling the others.
 - **Zonal internal load balancers:** one Standard internal load balancer per zone,
@@ -251,7 +251,7 @@ See the `docs` folder:
   balancers, and path-based Application Gateway rules.
 
 Resource names used in the diagrams: `natural-api` – Natural OpenAPI Server;
-`natural-online` – Natural Availability Server; `natural-natsubsrv` – Natural
+`natural-online` – Natural Availability Server; `natural-subsrv` – Natural
 Subprogram Server; `natural-webio` – Natural Web I/O Server; `adabas-1` to
 `adabas-3` – Adabas cluster nodes; `adabas-manager` – Adabas Manager; `jumphost` –
 Jumphost.

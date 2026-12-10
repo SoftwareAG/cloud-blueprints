@@ -59,7 +59,7 @@ checks in the host project.
   state in Memorystore, so any replica can serve any user.
 - **App tier (`adanat` namespace):** an internal Kubernetes Service (ClusterIP)
   distributes calls from the web tier to:
-  - **Natural Subprogram Server** pods (`natural-natsubsrv`: Natural Subprogram Server,
+  - **Natural Subprogram Server** pods (`natural-subsrv`: Natural Subprogram Server,
     Natural Security, Natural) in zones `europe-west3-a` and `-b`, serving the API calls.
   - **Natural Web/IO** pods (`natural-webio`: Natural Web/IO, Natural Security, Natural) in zones `-a`
     and `-b`, serving the online applications.

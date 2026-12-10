@@ -55,7 +55,7 @@ ALB in the hub VPC reaches them directly across the Transit Gateway.
 
 Two internal Services (ClusterIP) connect the web tier to the app tier:
 
-- **`natural-natsubsrv`** → **Natural Subprogram Server** pods (Natural Subprogram
+- **`natural-subsrv`** → **Natural Subprogram Server** pods (Natural Subprogram
   Server, Natural Security, Natural), serving calls from the Natural OpenAPI Server.
 - **`natural-webio`** → **Natural Web I/O Server** pods (Natural Web I/O Server,
   Natural Security, Natural), serving the online applications behind the
@@ -117,7 +117,7 @@ Both run one replica per zone, so every tier keeps a healthy target if a zone is
 
 - Runs the Natural subprograms requested through the Natural OpenAPI Server, in its
   own Deployment, separate from interactive Natural workloads.
-- One replica per zone behind the `natural-natsubsrv` Service.
+- One replica per zone behind the `natural-subsrv` Service.
 - Authenticates each API call: validates the caller's token passed on by the Natural
   OpenAPI Server and runs the subprogram as the impersonated Natural user, with
   Natural Security rules applied.
