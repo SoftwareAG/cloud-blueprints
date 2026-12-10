@@ -96,7 +96,7 @@ Production-grade, highly available deployment in three tiers of private subnets:
 **Zonal variant.** Each Resilient HA blueprint has a second diagram, *Resilient HA Zonal v3.0.0*, next to the original. It keeps the same data tier, management and shared services, but changes the web and app tiers:
 
 - **One stack per zone.** Each zone has its own web and app tier, so a request that reaches a web server in one zone is handled by the app tier in the same zone. The closely coupled pairs Natural OpenAPI Server → Natural Subprogram Server and Natural Availability Server → Natural Web I/O Server never call across zones.
-- **A scaling group per component and zone.** `natural-api`, `natural-online`, `natural-natsubsrv` and `natural-webio` each run in their own EC2 Auto Scaling group, VM Scale Set or zonal managed instance group. The API path and the online path scale without scaling each other.
+- **A scaling group per component and zone.** `natural-api`, `natural-online`, `natural-subsrv` and `natural-webio` each run in their own EC2 Auto Scaling group, VM Scale Set or zonal managed instance group. The API path and the online path scale without scaling each other.
 - **One internal load balancer per zone.** It replaces the shared, cross-zone internal load balancer.
 - **Zone failover.** The L7 load balancer's health checks take unhealthy instances, or all instances of a failed zone, out of the backend pool, and traffic goes to the other zone.
 
